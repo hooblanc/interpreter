@@ -16,7 +16,7 @@
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow:hidden}
-body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{position:fixed;inset:0;height:auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* 레이아웃 고정: 가운데 자막 영역(.text)만 늘어나고 줄어듦. 나머지는 모두 높이를 고정해 언어·문구가 바뀌어도 버튼 위치가 움직이지 않게 함 */
 .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #top{flex:none;height:48px;padding:8px 12px 0;display:flex;gap:8px;align-items:center}
@@ -29,6 +29,7 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 .talk{height:108px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;overflow:hidden;border:0;border-radius:18px;color:#fff;font:inherit;font-size:clamp(17px,4.8vw,22px);font-weight:700;line-height:28px;padding:0 8px;touch-action:none;transition:background .12s}
 .talk>span{display:block;max-width:100%;height:28px}
 .talk small{display:block;max-width:100%;height:20px;line-height:20px;font-size:13px;font-weight:500;opacity:.85}
+#pLangName{height:34px;line-height:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-overflow:clip}
 #btnDoctor{background:var(--doc)}#btnPatient{background:var(--pat)}
 .talk.rec{background:var(--rec)!important;transform:scale(.98)}
 #status{flex:1;height:38px;line-height:24px;text-align:center;font-weight:600;padding:7px 10px;border-radius:10px;background:#1f2937;font-size:15px}
