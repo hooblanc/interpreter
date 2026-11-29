@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0f172a">
 <title>진료 통역</title>
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=13">
+<link rel="manifest" href="manifest.webmanifest?v=16">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -19,6 +19,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1
 body{position:fixed;top:0;left:0;right:0;height:100%;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* 레이아웃 고정: 가운데 자막 영역(.text)만 늘어나고 줄어듦. 나머지는 모두 높이를 고정해 언어·문구가 바뀌어도 버튼 위치가 움직이지 않게 함 */
 .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
 #top{flex:none;height:48px;padding:8px 12px 0;display:flex;gap:8px;align-items:center}
 #body{flex:1;display:flex;flex-direction:column;min-height:0;padding:8px 14px 10px;gap:10px}
 #talks{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
@@ -72,7 +73,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet show" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v13</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v16</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -540,19 +541,20 @@ document.addEventListener("visibilitychange", async () => {
 function fitHeight(){
   const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   let h = innerHeight;
-  if (standalone && IOS) {
+  const safeTop = parseFloat(getComputedStyle(document.body).paddingTop) || 0;   // 투명 상태 표시줄이면 0보다 큼
+  if (standalone && IOS && safeTop > 0) {
     const landscape = matchMedia("(orientation: landscape)").matches;
     h = Math.max(innerHeight, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
   }
   document.body.style.height = h + "px";
 }
-const VERSION = "v13";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v16";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
   $("diag").textContent = `${VERSION} · 화면 ${screen.height} · 창 ${innerHeight} · 앱 ${Math.round(document.body.getBoundingClientRect().height)} · 앱모드 ${navigator.standalone ? "예" : "아니오"} · 아래여백 ${sa.paddingBottom}`;
 }
-setTimeout(showMetrics, 500);
+// 진단 문구는 확인이 끝나 표시하지 않음 (필요하면 showMetrics() 호출)
 
 /* 자동 업데이트: 홈 화면 앱이 예전 파일을 붙잡고 있는 경우가 많아서,
    열 때마다 서버의 최신 버전 번호를 확인하고 다르면 새 파일로 다시 불러옴 */
