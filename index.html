@@ -28,6 +28,7 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 #langs{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 0;scrollbar-width:none}
 #langs::-webkit-scrollbar{display:none}
 .lang{flex:none;border:1px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:999px;padding:8px 12px;font:inherit;font-size:14px}
+select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2e8f0;background:#334155}
 .lang.on{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
 .icon{border:0;background:#1e293b;color:#cbd5e1;border-radius:10px;width:40px;height:36px;font-size:18px}
 #diag{font-size:11px;color:#64748b;text-align:center;padding:0 0 4px}
@@ -52,10 +53,10 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 <div id="langName"></div>
 
 <main id="body">
-  <div class="text"><div class="main" id="main"></div><div class="sub" id="sub"></div></div>
+  <div class="text"><div class="main" id="main" dir="auto"></div><div class="sub" id="sub" dir="auto"></div></div>
   <div id="talks">
     <button class="talk" id="btnDoctor">의사 말하기<small>누르고 있는 동안 녹음</small></button>
-    <button class="talk" id="btnPatient"><span id="pLabel">환자 말하기</span><small id="pLangName"></small></button>
+    <button class="talk" id="btnPatient"><span id="pLabel">환자 말하기</span><small id="pLangName" dir="auto"></small></button>
   </div>
   <div id="diag"></div>
 </main>
@@ -77,24 +78,57 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
 
 <script>
 {
+// [코드, 번역용 영어 이름, 그 나라 표기, 한글 이름, "누르고 말하세요", 기기 음성 BCP-47, 지역]
 const LANGS = [
-  ["vi","Vietnamese","Tiếng Việt","베트남어","Giữ để nói"],
-  ["en","English","English","영어","Hold to speak"],
-  ["zh","Simplified Chinese","中文","중국어","按住说话"],
-  ["uz","Uzbek","O'zbekcha","우즈베크어","Gapirish uchun bosib turing"],
-  ["ne","Nepali","नेपाली","네팔어","बोल्न थिचिराख्नुहोस्"],
-  ["id","Indonesian","Bahasa Indonesia","인도네시아어","Tahan untuk bicara"],
-  ["km","Khmer","ខ្មែរ","크메르어","ចុចឱ្យជាប់ដើម្បីនិយាយ"],
-  ["ru","Russian","Русский","러시아어","Удерживайте, чтобы говорить"],
-  ["mn","Mongolian","Монгол","몽골어","Ярихын тулд дарж байгаарай"],
+  ["vi","Vietnamese","Tiếng Việt","베트남어","Giữ để nói","vi-VN","동남아시아"],
+  ["th","Thai","ไทย","태국어","กดค้างไว้เพื่อพูด","th-TH","동남아시아"],
+  ["tl","Filipino (Tagalog)","Filipino","필리핀어(타갈로그어)","Pindutin nang matagal para magsalita","fil-PH","동남아시아"],
+  ["id","Indonesian","Bahasa Indonesia","인도네시아어","Tahan untuk bicara","id-ID","동남아시아"],
+  ["ms","Malay","Bahasa Melayu","말레이어","Tekan dan tahan untuk bercakap","ms-MY","동남아시아"],
+  ["km","Khmer","ខ្មែរ","크메르어(캄보디아)","ចុចឱ្យជាប់ដើម្បីនិយាយ","km-KH","동남아시아"],
+  ["my","Burmese","မြန်မာ","미얀마어","စကားပြောရန် ဖိထားပါ","my-MM","동남아시아"],
+  ["lo","Lao","ລາວ","라오어","ກົດຄ້າງໄວ້ເພື່ອເວົ້າ","lo-LA","동남아시아"],
+  ["ne","Nepali","नेपाली","네팔어","बोल्न थिचिराख्नुहोस्","ne-NP","남아시아"],
+  ["hi","Hindi","हिन्दी","힌디어","बोलने के लिए दबाकर रखें","hi-IN","남아시아"],
+  ["bn","Bengali","বাংলা","벵골어(방글라데시)","কথা বলতে চেপে ধরে রাখুন","bn-BD","남아시아"],
+  ["ur","Urdu","اردو","우르두어(파키스탄)","بولنے کے لیے دبائے رکھیں","ur-PK","남아시아"],
+  ["si","Sinhala","සිංහල","싱할라어(스리랑카)","කතා කිරීමට ඔබාගෙන සිටින්න","si-LK","남아시아"],
+  ["ta","Tamil","தமிழ்","타밀어","பேச அழுத்திப் பிடிக்கவும்","ta-IN","남아시아"],
+  ["pa","Punjabi","ਪੰਜਾਬੀ","펀자브어","ਬੋਲਣ ਲਈ ਦਬਾ ਕੇ ਰੱਖੋ","pa-IN","남아시아"],
+  ["uz","Uzbek","O'zbekcha","우즈베크어","Gapirish uchun bosib turing","uz-UZ","중앙아시아·러시아"],
+  ["kk","Kazakh","Қазақша","카자흐어","Сөйлеу үшін басып тұрыңыз","kk-KZ","중앙아시아·러시아"],
+  ["ky","Kyrgyz","Кыргызча","키르기스어","Сүйлөө үчүн басып туруңуз","ky-KG","중앙아시아·러시아"],
+  ["tg","Tajik","Тоҷикӣ","타지크어","Барои гап задан пахш карда нигоҳ доред","tg-TJ","중앙아시아·러시아"],
+  ["ru","Russian","Русский","러시아어","Удерживайте, чтобы говорить","ru-RU","중앙아시아·러시아"],
+  ["uk","Ukrainian","Українська","우크라이나어","Утримуйте, щоб говорити","uk-UA","중앙아시아·러시아"],
+  ["mn","Mongolian","Монгол","몽골어","Ярихын тулд дарж байгаарай","mn-MN","동아시아"],
+  ["zh","Simplified Chinese","中文","중국어","按住说话","zh-CN","동아시아"],
+  ["ja","Japanese","日本語","일본어","押したまま話してください","ja-JP","동아시아"],
+  ["ar","Arabic","العربية","아랍어","اضغط مع الاستمرار للتحدث","ar-SA","중동·아프리카"],
+  ["fa","Persian","فارسی","페르시아어(이란)","برای صحبت کردن نگه دارید","fa-IR","중동·아프리카"],
+  ["ps","Pashto","پښتو","파슈토어(아프가니스탄)","Hold to speak","ps-AF","중동·아프리카"],
+  ["tr","Turkish","Türkçe","튀르키예어","Konuşmak için basılı tutun","tr-TR","중동·아프리카"],
+  ["he","Hebrew","עברית","히브리어","לחצו והחזיקו כדי לדבר","he-IL","중동·아프리카"],
+  ["sw","Swahili","Kiswahili","스와힐리어","Bonyeza na ushikilie ili kuzungumza","sw-KE","중동·아프리카"],
+  ["am","Amharic","አማርኛ","암하라어(에티오피아)","Hold to speak","am-ET","중동·아프리카"],
+  ["en","English","English","영어","Hold to speak","en-US","유럽·미주"],
+  ["fr","French","Français","프랑스어","Maintenez pour parler","fr-FR","유럽·미주"],
+  ["es","Spanish","Español","스페인어","Mantén pulsado para hablar","es-ES","유럽·미주"],
+  ["pt","Portuguese","Português","포르투갈어","Segure para falar","pt-BR","유럽·미주"],
+  ["de","German","Deutsch","독일어","Gedrückt halten zum Sprechen","de-DE","유럽·미주"],
+  ["it","Italian","Italiano","이탈리아어","Tieni premuto per parlare","it-IT","유럽·미주"],
+  ["nl","Dutch","Nederlands","네덜란드어","Ingedrukt houden om te spreken","nl-NL","유럽·미주"],
+  ["pl","Polish","Polski","폴란드어","Przytrzymaj, aby mówić","pl-PL","유럽·미주"],
+  ["ro","Romanian","Română","루마니아어","Țineți apăsat pentru a vorbi","ro-RO","유럽·미주"],
 ];
+const BYCODE = Object.fromEntries(LANGS.map(l => [l[0], l]));
 const NAME = Object.fromEntries([["ko","Korean"], ...LANGS.map(l => [l[0], l[1]])]);
 const GLOSSARY = "피부과, 습진, 아토피 피부염, 두드러기, 건선, 여드름, 무좀, 백선, 대상포진, 사마귀, 접촉피부염, 지루피부염, 연고, 스테로이드 연고, 항히스타민제, 보습제, 조직검사, 레이저, 냉동치료, 가려움, 따가움, 화끈거림, 진물, 각질, 하루 두 번, 바르세요, 복용하세요";
 const T = {SR:16000, PRE:0.30, POST:0.20, MIN:0.35, TAP2:0.60, MAX:45};
 // 2027년 초 종료 예정 모델(gpt-4o-mini-transcribe, gpt-4o-mini, gpt-4o-mini-tts) 대신 후속 모델을 기본값으로 사용
 const DEF = {stt:"gpt-transcribe", mt:"gpt-6-luna", tts:"device"};
 const RETIRED = {"gpt-4o-mini-transcribe":"stt", "gpt-4o-transcribe":"stt", "whisper-1":"stt", "gpt-4o-mini":"mt", "gpt-4o-mini-tts":"tts", "tts-1":"tts"};
-const BCP = {ko:"ko-KR", vi:"vi-VN", en:"en-US", zh:"zh-CN", uz:"uz-UZ", ne:"ne-NP", id:"id-ID", km:"km-KH", ru:"ru-RU", mn:"mn-MN"};
+const BCP = Object.fromEntries([["ko","ko-KR"], ...LANGS.map(l => [l[0], l[5]])]);
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -104,7 +138,11 @@ const store = {
 
 let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1"};
 for (const k of ["stt","mt","tts"]) if (RETIRED[cfg[k]] === k) { cfg[k] = DEF[k]; store.set(k, cfg[k]); }   // 예전 기본값을 저장해 둔 경우 자동 교체
-let langIdx = +store.get("lang", 0) || 0;
+// 선택 언어는 코드로 저장. 예전 버전(순서 번호로 저장)도 자동 변환
+const OLD_ORDER = ["vi","en","zh","uz","ne","id","km","ru","mn"];
+let langCode = store.get("langCode", null) || OLD_ORDER[+store.get("lang", 0)] || "vi";
+if (!BYCODE[langCode]) langCode = "vi";
+let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); if (Array.isArray(r)) return r.filter(c => BYCODE[c]); } catch {} return ["vi","en","zh","uz","ne"]; })();
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
 let player = null, lastAudio = null, wakeLock = null;
@@ -120,17 +158,23 @@ function setState(s, note){
   $("btnPatient").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "patient");
 }
 function renderLangs(){
-  $("langs").innerHTML = LANGS.map((l, i) => `<button class="lang${i === langIdx ? " on" : ""}" data-i="${i}">${l[3]}</button>`).join("");
-  const l = LANGS[langIdx];
+  const chips = [langCode, ...recent.filter(c => c !== langCode)].slice(0, 5);   // 최근 쓴 언어 5개
+  $("langs").innerHTML = chips.map(c => `<button class="lang${c === langCode ? " on" : ""}" data-c="${c}">${BYCODE[c][3]}</button>`).join("")
+    + `<select id="langAll" class="lang" aria-label="전체 언어"><option value="">전체 언어 ▾</option>${
+      [...new Set(LANGS.map(l => l[6]))].map(g => `<optgroup label="${g}">${
+        LANGS.filter(l => l[6] === g).map(l => `<option value="${l[0]}">${l[3]} · ${l[2]}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  const l = BYCODE[langCode];
   $("pLabel").textContent = "환자 말하기";
   $("pLangName").textContent = l[4];
   $("langName").textContent = `환자 언어: ${l[2]} (${l[3]})`;
 }
-$("langs").addEventListener("click", e => {
-  const b = e.target.closest(".lang");
-  if (!b || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) return;
-  langIdx = +b.dataset.i; store.set("lang", langIdx); renderLangs();
-});
+function selectLang(c){
+  if (!BYCODE[c] || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return; }
+  langCode = c; recent = [c, ...recent.filter(x => x !== c)].slice(0, 8);
+  store.set("langCode", c); store.set("recent", JSON.stringify(recent)); renderLangs();
+}
+$("langs").addEventListener("click", e => { const b = e.target.closest("button.lang"); if (b) selectLang(b.dataset.c); });
+$("langs").addEventListener("change", e => { if (e.target.id === "langAll" && e.target.value) selectLang(e.target.value); });
 function show(main, sub){ $("main").textContent = main; $("sub").textContent = sub; }
 
 /* ── 마이크: 계속 받아서 ring buffer에 보관, 누르는 동안만 모음 ── */
@@ -269,7 +313,7 @@ async function speech(text, lang){
 const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); return L.length ? L.filter(c => /[가-힣ㄱ-ㆎ]/.test(c)).length / L.length : 0; };
 
 async function pipeline(w, wav, g, tRel){
-  const p = LANGS[langIdx][0];
+  const p = langCode;
   let s = w === "doctor" ? "ko" : p, d = w === "doctor" ? p : "ko";
   $("diag").textContent = `[${w}/${s}] 녹음 ${wav.sec.toFixed(1)} s, 최대 레벨 ${wav.db.toFixed(0)} dBFS`;
   try {
