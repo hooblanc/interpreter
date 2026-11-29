@@ -366,7 +366,7 @@ const rt = {
     this.ready = (async () => {
       const pc = new RTCPeerConnection();
       this.el = this.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
-      pc.ontrack = e => { this.el.srcObject = e.streams[0]; this.el.play().catch(() => {}); };
+      pc.ontrack = e => { this.el.srcObject = e.streams[0]; this.el.play().catch(() => {}); this.watch(e.streams[0]); };
       pc.addTransceiver("audio", {direction: "sendrecv"});          // 마이크는 보내지 않음 (출력만 사용)
       const dc = pc.createDataChannel("oai-events");
       dc.onmessage = e => this.event(JSON.parse(e.data));
@@ -386,9 +386,25 @@ const rt = {
     this.ready.catch(() => this.reset());
     return this.ready;
   },
+  // 받은 음성의 크기를 재서, 응답이 끝난(response.done) 뒤 0.8초 이상 조용하면 재생 끝으로 판단
+  watch(stream){
+    try {
+      if (!ctx) return;
+      const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      clearInterval(this.meterT);
+      this.meterT = setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0; for (const v of buf) sum += v * v;
+        const loud = Math.sqrt(sum / buf.length) > 0.01, t = performance.now();
+        if (loud) { this.lastLoud = t; this.heard = true; }
+        if (this.speaking && this.genDone && t - (this.lastLoud || 0) > 800 && (this.heard || t - this.genDone > 2500)) this.finish();
+      }, 100);
+    } catch {}
+  },
   reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish(); },
   say(text, lang, onDone){
-    this.stop(); this.onDone = onDone; this.speaking = true;
+    this.stop(); this.onDone = onDone; this.speaking = true; this.genDone = 0; this.heard = false;
     if (this.el) { this.el.muted = false; this.el.play().catch(() => {}); }
     this.dc.send(JSON.stringify({type: "response.create", response: {
       conversation: "none", output_modalities: ["audio"], input: [],
@@ -397,7 +413,10 @@ const rt = {
   },
   event(ev){
     if (ev.type === "output_audio_buffer.stopped" || ev.type === "output_audio_buffer.cleared") this.finish();
-    if (ev.type === "response.done" && ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish();
+    if (ev.type === "response.done") {
+      if (ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish();
+      else this.genDone = performance.now();             // 생성 완료 → 이제 소리가 그치면 끝
+    }
     if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish(); }
   },
   finish(){ clearTimeout(this.timer); if (!this.speaking) return; this.speaking = false; const f = this.onDone; this.onDone = null; f && f(); },
@@ -413,26 +432,39 @@ function toPlayback(){
   if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} }
 }
 function afterPlayback(){ if (cfg.always && state === "IDLE") openMic().catch(() => {}); }
+let utter = null, pollT = 0, guardT = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
 function play(a, g){
   stopPlayer(); toPlayback();
-  const done = n => () => { if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); afterPlayback(); } };
+  const done = n => () => {
+    clearInterval(pollT); clearTimeout(guardT);
+    if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); afterPlayback(); }
+  };
+  // 안전장치: 끝 신호가 끝내 안 오면 글자 수로 계산한 최대 시간 뒤에 대기로 복귀
+  const guard = n => { clearTimeout(guardT); guardT = setTimeout(done(n), (4 + (a.text || "").length * 0.18) * 1000); };
   if (a.kind === "rt"){
     const n = {stop(){ rt.stop(); }};
-    player = n; rt.say(a.text, a.lang, done(n));
+    player = n; rt.say(a.text, a.lang, done(n)); guard(n);
   } else if (a.kind === "device"){
-    const u = new SpeechSynthesisUtterance(a.text);
+    const u = utter = new SpeechSynthesisUtterance(a.text);
     u.voice = deviceVoice(a.lang); u.lang = u.voice?.lang || BCP[a.lang] || a.lang; u.rate = 0.95;
     const n = {stop(){ speechSynthesis.cancel(); }};
     u.onend = u.onerror = done(n);
-    player = n; speechSynthesis.speak(u);
+    player = n; speechSynthesis.speak(u); guard(n);
+    // iPhone에서 onend가 안 오는 경우 대비: 실제로 말하고 있는지 주기적으로 확인
+    let started = false, idle = 0; const t0 = performance.now();
+    clearInterval(pollT);
+    pollT = setInterval(() => {
+      if (speechSynthesis.speaking || speechSynthesis.pending) { started = true; idle = 0; return; }
+      if (++idle >= 2 && (started || performance.now() - t0 > 1500)) done(n)();
+    }, 300);
   } else {
     const n = {stop(){ audioEl.pause(); }};
     audioEl.onended = audioEl.onerror = done(n);
-    audioEl.src = a.url; player = n;
+    audioEl.src = a.url; player = n; guard(n);
     audioEl.play().catch(e => { setState("ERR", "재생 실패: " + e.message); });
   }
 }
-function stopPlayer(){ if (player){ const p = player; player = null; try { p.stop(); } catch {} } }
+function stopPlayer(){ clearInterval(pollT); clearTimeout(guardT); if (player){ const p = player; player = null; try { p.stop(); } catch {} } }
 
 /* ── 버튼: 누르고 있는 동안만 ── */
 for (const [id, w] of [["btnDoctor","doctor"], ["btnPatient","patient"]]){
