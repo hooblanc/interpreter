@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=21">
+<link rel="manifest" href="manifest.webmanifest?v=22">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -74,10 +74,10 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
   <div id="diag" class="one"></div>
 </main>
 
-<div class="sheet show" id="sheet">
+<div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v21</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v22</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -86,7 +86,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 항상 켜 두기 (첫 음절 잘림 방지 · iPhone에서는 소리가 안 날 수 있어 끔 권장)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
     <div class="err" id="err"></div>
-    <button class="go" id="btnStart">시작</button>
+    <button class="go" id="btnStart">저장하고 시작</button>
   </div>
 </div>
 
@@ -495,7 +495,11 @@ function stopPlayer(){ clearInterval(pollT); clearTimeout(guardT); if (player){ 
 /* ── 버튼: 누르고 있는 동안만 ── */
 for (const [id, w] of [["btnDoctor","doctor"], ["btnPatient","patient"]]){
   const b = $(id);
-  b.addEventListener("pointerdown", e => { e.preventDefault(); held[w] = true; try { b.setPointerCapture(e.pointerId); } catch {} press(w); });
+  b.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (!cfg.key) { fillSheet(); $("sheet").classList.add("show"); return; }
+    wakeAudio(); held[w] = true; try { b.setPointerCapture(e.pointerId); } catch {} press(w);
+  });
   for (const ev of ["pointerup","pointercancel","lostpointercapture"]) b.addEventListener(ev, () => { held[w] = false; release(w); });
   b.addEventListener("contextmenu", e => e.preventDefault());
 }
@@ -508,19 +512,25 @@ $("btnStart").onclick = async () => {
   for (const k of ["key","stt","mt","tts"]) store.set(k, cfg[k]);
   store.set("always", cfg.always ? "1" : "0");
   try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();   // iPhone: 버튼 터치 안에서 만들어야 소리가 남
-    await ctx.resume();
-    unlockAudio();
-    if (/realtime/.test(cfg.tts)) { rt.reset(); rt.connect().catch(e => { $("diag").textContent = "GPT 음성 연결 실패: " + e.message.slice(0, 80); }); }
+    audioReady = false; wakeAudio();                                      // 설정이 바뀌었을 수 있으니 다시 준비
     if (cfg.always) { if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} } await openMic(); }
     else { closeMic(); if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} } }
-    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
     $("sheet").classList.remove("show"); $("err").textContent = "";
     setState("IDLE");
   } catch (e){
     $("err").textContent = "마이크 권한이 필요합니다: " + e.message;
   }
 };
+let audioReady = false;
+function wakeAudio(){                                               // 화면 터치 안에서 호출. 처음 한 번만 실제로 준비
+  try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch {}
+  if (audioReady) return;
+  audioReady = true;
+  unlockAudio();
+  if (/realtime/.test(cfg.tts)) { rt.reset(); rt.connect().catch(e => { $("diag").textContent = "GPT 음성 연결 실패: " + e.message.slice(0, 80); }); }
+  navigator.wakeLock?.request("screen").then(l => { wakeLock = l; }).catch(() => {});
+}
+document.addEventListener("pointerdown", () => { if (cfg.key && !$("sheet").classList.contains("show")) wakeAudio(); }, true);
 function unlockAudio(){                                             // 반드시 버튼 터치 안에서 호출
   rt.el = rt.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
   rt.el.play().catch(() => {});
@@ -569,7 +579,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v21";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v22";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -595,6 +605,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("resize", fitHeight); addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
 
 fillSheet(); renderLangs(); setState("IDLE");
+if (!cfg.key) $("sheet").classList.add("show");                    // 처음 한 번만 key 입력
+try { navigator.storage?.persist?.(); } catch {}                    // 저장 공간을 '지우지 말아 달라'고 요청
 show("", "버튼을 누르고 있는 동안 말씀하세요");
 }
 </script>
