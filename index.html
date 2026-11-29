@@ -68,7 +68,7 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(saf
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
     <label for="mMt">번역 모델</label><input type="text" id="mMt">
-    <label for="mTts">음성 출력 모델</label><input type="text" id="mTts">
+    <label for="mTts">음성 출력 (device = 휴대폰 내장 음성, 무료·빠름)</label><input type="text" id="mTts">
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 항상 켜 두기 (첫 음절 잘림 방지)</label></div>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">시작</button>
@@ -91,7 +91,10 @@ const LANGS = [
 const NAME = Object.fromEntries([["ko","Korean"], ...LANGS.map(l => [l[0], l[1]])]);
 const GLOSSARY = "피부과, 습진, 아토피 피부염, 두드러기, 건선, 여드름, 무좀, 백선, 대상포진, 사마귀, 접촉피부염, 지루피부염, 연고, 스테로이드 연고, 항히스타민제, 보습제, 조직검사, 레이저, 냉동치료, 가려움, 따가움, 화끈거림, 진물, 각질, 하루 두 번, 바르세요, 복용하세요";
 const T = {SR:16000, PRE:0.30, POST:0.20, MIN:0.35, TAP2:0.60, MAX:45};
-const DEF = {stt:"gpt-4o-mini-transcribe", mt:"gpt-4o-mini", tts:"gpt-4o-mini-tts"};
+// 2027년 초 종료 예정 모델(gpt-4o-mini-transcribe, gpt-4o-mini, gpt-4o-mini-tts) 대신 후속 모델을 기본값으로 사용
+const DEF = {stt:"gpt-transcribe", mt:"gpt-6-luna", tts:"device"};
+const RETIRED = {"gpt-4o-mini-transcribe":"stt", "gpt-4o-transcribe":"stt", "whisper-1":"stt", "gpt-4o-mini":"mt", "gpt-4o-mini-tts":"tts", "tts-1":"tts"};
+const BCP = {ko:"ko-KR", vi:"vi-VN", en:"en-US", zh:"zh-CN", uz:"uz-UZ", ne:"ne-NP", id:"id-ID", km:"km-KH", ru:"ru-RU", mn:"mn-MN"};
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -100,6 +103,7 @@ const store = {
 };
 
 let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1"};
+for (const k of ["stt","mt","tts"]) if (RETIRED[cfg[k]] === k) { cfg[k] = DEF[k]; store.set(k, cfg[k]); }   // 예전 기본값을 저장해 둔 경우 자동 교체
 let langIdx = +store.get("lang", 0) || 0;
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
@@ -195,7 +199,7 @@ function release(w){
   const t = now();
   if (t - pressT < T.MIN){                          // 짧은 탭
     chunks = null;
-    if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; setState("SPEAK", "다시 듣기"); playBuffer(lastAudio, gen); }
+    if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; setState("SPEAK", "다시 듣기"); play(lastAudio, gen); }
     else { lastTap = t; setState("IDLE"); }
     return;
   }
@@ -222,10 +226,17 @@ async function api(path, body, json = true){
   return r;
 }
 async function transcribe(blob, lang){
-  const make = withLang => { const f = new FormData(); f.append("file", blob, "speech.wav"); f.append("model", cfg.stt);
-    if (withLang){ f.append("language", lang); if (lang === "ko") f.append("prompt", GLOSSARY); } return f; };
-  let t = ((await (await api("audio/transcriptions", make(true), false)).json()).text || "").trim();
-  if (!t) t = ((await (await api("audio/transcriptions", make(false), false)).json()).text || "").trim();
+  const newApi = /^gpt-(live-)?transcribe/.test(cfg.stt);
+  const make = hints => { const f = new FormData(); f.append("file", blob, "speech.wav"); f.append("model", cfg.stt);
+    if (hints){
+      if (newApi){ f.append("languages[]", lang); if (lang === "ko") GLOSSARY.split(", ").forEach(k => f.append("keywords[]", k)); }
+      else { f.append("language", lang); if (lang === "ko") f.append("prompt", GLOSSARY); }
+    }
+    return f; };
+  const run = async hints => ((await (await api("audio/transcriptions", make(hints), false)).json()).text || "").trim();
+  let t;
+  try { t = await run(true); } catch (e) { if (!/^400/.test(e.message)) throw e; t = ""; }   // 힌트 형식이 거부되면 힌트 없이
+  if (!t) t = await run(false);
   return t;
 }
 async function translate(text, s, d){
@@ -237,14 +248,23 @@ Rules:
 - Keep every number, dose, frequency, duration, body part and drug name exact.
 - Use plain, polite, easy-to-understand wording.
 - Output only the ${NAME[d]} translation, with no quotes, tags or notes.`;
-  const j = await (await api("chat/completions", {model: cfg.mt, temperature: 0,
-    messages: [{role:"system", content: sys}, {role:"user", content: `<utterance>${text}</utterance>`}]})).json();
+  const body = {model: cfg.mt, messages: [{role:"system", content: sys}, {role:"user", content: `<utterance>${text}</utterance>`}]};
+  if (/^gpt-4/.test(cfg.mt)) body.temperature = 0;
+  const j = await (await api("chat/completions", body)).json();
   return (j.choices?.[0]?.message?.content || "").replace(/<\/?utterance>/g, "").trim();
 }
-async function speech(text){
+function deviceVoice(lang){
+  const vs = speechSynthesis.getVoices(), want = BCP[lang] || lang;
+  return vs.find(v => v.lang.replace("_","-") === want) || vs.find(v => v.lang.toLowerCase().startsWith(lang));
+}
+async function speech(text, lang){
+  if (cfg.tts === "device"){
+    if (!("speechSynthesis" in window) || !deviceVoice(lang)) return null;   // 음성 없음 → 자막만
+    return {kind:"device", text, lang};
+  }
   const r = await api("audio/speech", {model: cfg.tts, voice: "alloy", input: text, response_format: "mp3",
     instructions: "Speak calmly and clearly, at a slightly slow pace, like a kind clinic interpreter."});
-  return ctx.decodeAudioData(await r.arrayBuffer());
+  return {kind:"buffer", buf: await ctx.decodeAudioData(await r.arrayBuffer())};
 }
 const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); return L.length ? L.filter(c => /[가-힣ㄱ-ㆎ]/.test(c)).length / L.length : 0; };
 
@@ -264,21 +284,31 @@ async function pipeline(w, wav, g, tRel){
     const out = await translate(text, s, d);
     if (g !== gen) return;
     show(out, text);
-    const audio = await speech(out);
+    const audio = await speech(out, d);
     if (g !== gen) return;
+    if (!audio){ setState("IDLE", "이 언어는 기기 음성이 없어 자막만 표시합니다"); return; }
     $("diag").textContent += `  |  첫 음성까지 ${Math.round((now() - tRel) * 1000)} ms`;
     lastAudio = audio;
     setState("SPEAK");
-    playBuffer(audio, g);
+    play(audio, g);
   } catch (e){
     if (g === gen) setState("ERR", "오류: " + e.message.slice(0, 80));
   }
 }
-function playBuffer(buf, g){
+function play(a, g){
   stopPlayer();
-  const n = ctx.createBufferSource(); n.buffer = buf; n.connect(ctx.destination);
-  n.onended = () => { if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); } };
-  player = n; n.start();
+  const done = n => () => { if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); } };
+  if (a.kind === "device"){
+    const u = new SpeechSynthesisUtterance(a.text);
+    u.voice = deviceVoice(a.lang); u.lang = u.voice?.lang || BCP[a.lang] || a.lang; u.rate = 0.95;
+    const n = {stop(){ speechSynthesis.cancel(); }};
+    u.onend = u.onerror = done(n);
+    player = n; speechSynthesis.speak(u);
+  } else {
+    const n = ctx.createBufferSource(); n.buffer = a.buf; n.connect(ctx.destination);
+    n.onended = done(n);
+    player = n; n.start();
+  }
 }
 function stopPlayer(){ if (player){ const p = player; player = null; try { p.stop(); } catch {} } }
 
@@ -300,6 +330,7 @@ $("btnStart").onclick = async () => {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();   // iPhone: 버튼 터치 안에서 만들어야 소리가 남
     await ctx.resume();
+    if ("speechSynthesis" in window){ speechSynthesis.getVoices(); const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
     if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
     if (cfg.always) await openMic(); else closeMic();
     try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
