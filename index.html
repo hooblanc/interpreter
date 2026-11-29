@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=22">
+<link rel="manifest" href="manifest.webmanifest?v=23">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -77,7 +77,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v22</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v23</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -512,7 +512,7 @@ $("btnStart").onclick = async () => {
   for (const k of ["key","stt","mt","tts"]) store.set(k, cfg[k]);
   store.set("always", cfg.always ? "1" : "0");
   try {
-    audioReady = false; wakeAudio();                                      // 설정이 바뀌었을 수 있으니 다시 준비
+    audioReady = false; wakeAudio(); primeMic();                          // 설정이 바뀌었을 수 있으니 다시 준비
     if (cfg.always) { if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} } await openMic(); }
     else { closeMic(); if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} } }
     $("sheet").classList.remove("show"); $("err").textContent = "";
@@ -579,7 +579,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v22";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v23";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -606,6 +606,18 @@ addEventListener("resize", fitHeight); addEventListener("orientationchange", () 
 
 fillSheet(); renderLangs(); setState("IDLE");
 if (!cfg.key) $("sheet").classList.add("show");                    // 처음 한 번만 key 입력
+/* 마이크 권한을 앱이 켜질 때 미리 받아 둠 → 말하기 버튼을 누를 때 권한 창이 끼어들지 않음.
+   권한만 받고 마이크는 바로 끔(켜 둔 채로 두면 iPhone에서 소리가 막힐 수 있음) */
+let micPrimed = false;
+function primeMic(){
+  if (micPrimed || !navigator.mediaDevices?.getUserMedia) return;
+  micPrimed = true;
+  navigator.mediaDevices.getUserMedia({audio: true})
+    .then(s => s.getTracks().forEach(t => t.stop()))
+    .catch(() => { micPrimed = false; });
+}
+if (cfg.key) primeMic();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cfg.key && state === "IDLE") { micPrimed = false; primeMic(); } });
 try { navigator.storage?.persist?.(); } catch {}                    // 저장 공간을 '지우지 말아 달라'고 요청
 show("", "버튼을 누르고 있는 동안 말씀하세요");
 }
