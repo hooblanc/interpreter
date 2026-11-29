@@ -72,7 +72,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet show" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v11</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -546,7 +546,13 @@ function fitHeight(){
   }
   document.body.style.height = h + "px";
 }
+const VERSION = "v11";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
+function showMetrics(){
+  const sa = getComputedStyle(document.body);
+  $("diag").textContent = `${VERSION} · 화면 ${screen.height} · 창 ${innerHeight} · 앱 ${Math.round(document.body.getBoundingClientRect().height)} · 앱모드 ${navigator.standalone ? "예" : "아니오"} · 아래여백 ${sa.paddingBottom}`;
+}
+setTimeout(showMetrics, 500);
 addEventListener("resize", fitHeight); addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
 
 fillSheet(); renderLangs(); setState("IDLE");
