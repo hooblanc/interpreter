@@ -13,25 +13,28 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow:hidden}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#top{padding:8px 12px 0;display:flex;gap:8px;align-items:center}
+/* 레이아웃 고정: 가운데 자막 영역(.text)만 늘어나고 줄어듦. 나머지는 모두 높이를 고정해 언어·문구가 바뀌어도 버튼 위치가 움직이지 않게 함 */
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top{flex:none;height:48px;padding:8px 12px 0;display:flex;gap:8px;align-items:center}
 #body{flex:1;display:flex;flex-direction:column;min-height:0;padding:8px 14px 10px;gap:10px}
-#talks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#langName{text-align:center;color:var(--mute);font-size:14px;padding:2px 0 0}
+#talks{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#langName{flex:none;height:24px;line-height:24px;text-align:center;color:var(--mute);font-size:14px;padding:0 12px}
 .text{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .sub{font-size:clamp(15px,4vw,19px);color:var(--mute)}
-.talk{border:0;border-radius:18px;color:#fff;font:inherit;font-size:clamp(17px,4.8vw,22px);font-weight:700;padding:26px 8px;touch-action:none;transition:background .12s}
-.talk small{display:block;font-size:13px;font-weight:500;opacity:.85;margin-top:2px}
+.talk{height:108px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;overflow:hidden;border:0;border-radius:18px;color:#fff;font:inherit;font-size:clamp(17px,4.8vw,22px);font-weight:700;line-height:28px;padding:0 8px;touch-action:none;transition:background .12s}
+.talk>span{display:block;max-width:100%;height:28px}
+.talk small{display:block;max-width:100%;height:20px;line-height:20px;font-size:13px;font-weight:500;opacity:.85}
 #btnDoctor{background:var(--doc)}#btnPatient{background:var(--pat)}
 .talk.rec{background:var(--rec)!important;transform:scale(.98)}
-#status{flex:1;text-align:center;font-weight:600;padding:7px;border-radius:10px;background:#1f2937;font-size:15px}
-#langs{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 0;scrollbar-width:none}
+#status{flex:1;height:38px;line-height:24px;text-align:center;font-weight:600;padding:7px 10px;border-radius:10px;background:#1f2937;font-size:15px}
+#langs{flex:none;height:50px;display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;padding:0 12px;scrollbar-width:none}
 #langs::-webkit-scrollbar{display:none}
-.lang{flex:none;border:1px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:999px;padding:8px 12px;font:inherit;font-size:14px}
+.lang{flex:none;height:38px;line-height:20px;white-space:nowrap;border:1px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:999px;padding:8px 12px;font:inherit;font-size:14px}
 select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2e8f0;background:#334155}
-.lang.on{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
+.lang.on{background:#2563eb;border-color:#2563eb;color:#fff}
 .icon{border:0;background:#1e293b;color:#cbd5e1;border-radius:10px;width:40px;height:36px;font-size:18px}
-#diag{font-size:11px;color:#64748b;text-align:center;padding:0 0 4px}
+#diag{flex:none;height:16px;line-height:16px;font-size:11px;color:#64748b;text-align:center}
 .sheet{position:fixed;inset:0;background:rgba(2,6,23,.92);display:none;align-items:center;justify-content:center;padding:20px;z-index:9}
 .sheet.show{display:flex}
 .card{background:#111827;border:1px solid #334155;border-radius:16px;padding:20px;width:100%;max-width:420px;-webkit-user-select:text;user-select:text}
@@ -46,19 +49,19 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <body>
 
 <div id="top">
-  <div id="status">대기 중</div>
+  <div id="status" class="one">대기 중</div>
   <button class="icon" id="btnSettings" title="설정">⚙</button>
 </div>
 <div id="langs"></div>
-<div id="langName"></div>
+<div id="langName" class="one"></div>
 
 <main id="body">
   <div class="text"><div class="main" id="main" dir="auto"></div><div class="sub" id="sub" dir="auto"></div></div>
   <div id="talks">
-    <button class="talk" id="btnDoctor">의사 말하기<small>누르고 있는 동안 녹음</small></button>
-    <button class="talk" id="btnPatient"><span id="pLabel">환자 말하기</span><small id="pLangName" dir="auto"></small></button>
+    <button class="talk" id="btnDoctor"><span class="one">의사 말하기</span><small class="one">누르고 있는 동안 녹음</small></button>
+    <button class="talk" id="btnPatient"><span id="pLabel" class="one">환자 말하기</span><small id="pLangName" class="one" dir="auto"></small></button>
   </div>
-  <div id="diag"></div>
+  <div id="diag" class="one"></div>
 </main>
 
 <div class="sheet show" id="sheet">
@@ -69,8 +72,9 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
     <label for="mMt">번역 모델</label><input type="text" id="mMt">
-    <label for="mTts">음성 출력 (device = 휴대폰 내장 음성, 무료·빠름)</label><input type="text" id="mTts">
-    <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 항상 켜 두기 (첫 음절 잘림 방지)</label></div>
+    <label for="mTts">음성 출력 (GPT 음성: gpt-realtime-2.1-mini · device = 휴대폰 내장 음성)</label><input type="text" id="mTts">
+    <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 항상 켜 두기 (첫 음절 잘림 방지 · iPhone에서는 소리가 안 날 수 있어 끔 권장)</label></div>
+    <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">시작</button>
   </div>
@@ -126,7 +130,7 @@ const NAME = Object.fromEntries([["ko","Korean"], ...LANGS.map(l => [l[0], l[1]]
 const GLOSSARY = "피부과, 습진, 아토피 피부염, 두드러기, 건선, 여드름, 무좀, 백선, 대상포진, 사마귀, 접촉피부염, 지루피부염, 연고, 스테로이드 연고, 항히스타민제, 보습제, 조직검사, 레이저, 냉동치료, 가려움, 따가움, 화끈거림, 진물, 각질, 하루 두 번, 바르세요, 복용하세요";
 const T = {SR:16000, PRE:0.30, POST:0.20, MIN:0.35, TAP2:0.60, MAX:45};
 // 2027년 초 종료 예정 모델(gpt-4o-mini-transcribe, gpt-4o-mini, gpt-4o-mini-tts) 대신 후속 모델을 기본값으로 사용
-const DEF = {stt:"gpt-transcribe", mt:"gpt-6-luna", tts:"device"};
+const DEF = {stt:"gpt-transcribe", mt:"gpt-6-luna", tts:"gpt-realtime-2.1-mini"};   // 음성 출력: GPT Realtime (gpt-4o-mini-tts 후속)
 const RETIRED = {"gpt-4o-mini-transcribe":"stt", "gpt-4o-transcribe":"stt", "whisper-1":"stt", "gpt-4o-mini":"mt", "gpt-4o-mini-tts":"tts", "tts-1":"tts"};
 const BCP = Object.fromEntries([["ko","ko-KR"], ...LANGS.map(l => [l[0], l[5]])]);
 
@@ -137,6 +141,9 @@ const store = {
 };
 
 let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1"};
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (IOS && store.get("iosfix", "") !== "1") { cfg.always = false; store.set("always", "0"); store.set("iosfix", "1"); }
+if (store.get("ttsv2", "") !== "1") { if (cfg.tts === "device") { cfg.tts = DEF.tts; store.set("tts", cfg.tts); } store.set("ttsv2", "1"); }
 for (const k of ["stt","mt","tts"]) if (RETIRED[cfg[k]] === k) { cfg[k] = DEF[k]; store.set(k, cfg[k]); }   // 예전 기본값을 저장해 둔 경우 자동 교체
 // 선택 언어는 코드로 저장. 예전 버전(순서 번호로 저장)도 자동 변환
 const OLD_ORDER = ["vi","en","zh","uz","ne","id","km","ru","mn"];
@@ -198,7 +205,7 @@ function closeMic(){
   stream.getTracks().forEach(t => t.stop());
   stream = src = proc = sink = null;
 }
-function preRoll(){ return cfg.always && ring ? new Float32Array([...ring.subarray(ringPos), ...ring.subarray(0, ringPos)]) : new Float32Array(0); }
+function preRoll(){ return cfg.always && ring && stream ? new Float32Array([...ring.subarray(ringPos), ...ring.subarray(0, ringPos)]) : new Float32Array(0); }
 
 function toWav(parts, inRate){
   let n = 0; for (const p of parts) n += p.length;
@@ -228,7 +235,8 @@ async function press(w){
   if (state === "POSTROLL") finalize();
   stopPlayer(); gen++;
   who = w; pressT = now();
-  if (!cfg.always) {
+  if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
+  if (!cfg.always || !stream) {
     try { await openMic(); } catch (e) { setState("ERR", "마이크를 열 수 없습니다"); return; }
     if (!held[w]) { closeMic(); return; }          // 마이크가 열리기 전에 이미 손을 뗀 경우
   }
@@ -243,6 +251,7 @@ function release(w){
   const t = now();
   if (t - pressT < T.MIN){                          // 짧은 탭
     chunks = null;
+    if (!cfg.always) closeMic();
     if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; setState("SPEAK", "다시 듣기"); play(lastAudio, gen); }
     else { lastTap = t; setState("IDLE"); }
     return;
@@ -254,7 +263,7 @@ function finalize(){
   if (state !== "POSTROLL") return;
   clearTimeout(postTimer);
   const parts = chunks || []; chunks = null;
-  if (!cfg.always) closeMic();
+  closeMic();                                                       // 녹음이 끝나면 마이크를 닫아 재생을 방해하지 않게
   setState("WORK");
   pipeline(who, toWav(parts, ctx.sampleRate), gen, relT);
 }
@@ -302,13 +311,20 @@ function deviceVoice(lang){
   return vs.find(v => v.lang.replace("_","-") === want) || vs.find(v => v.lang.toLowerCase().startsWith(lang));
 }
 async function speech(text, lang){
+  if (/realtime/.test(cfg.tts)){
+    try { await rt.connect(); return {kind:"rt", text, lang}; }
+    catch (e) { rtFallbackNote = "GPT 음성 연결 실패 → 기기 음성 사용 (" + e.message.slice(0, 40) + ")"; }
+    if ("speechSynthesis" in window) return {kind:"device", text, lang};
+    return null;
+  }
   if (cfg.tts === "device"){
-    if (!("speechSynthesis" in window) || !deviceVoice(lang)) return null;   // 음성 없음 → 자막만
+    if (!("speechSynthesis" in window)) return null;
+    if (speechSynthesis.getVoices().length && !deviceVoice(lang)) return null;   // 이 언어 음성 없음 → 자막만
     return {kind:"device", text, lang};
   }
   const r = await api("audio/speech", {model: cfg.tts, voice: "alloy", input: text, response_format: "mp3",
     instructions: "Speak calmly and clearly, at a slightly slow pace, like a kind clinic interpreter."});
-  return {kind:"buffer", buf: await ctx.decodeAudioData(await r.arrayBuffer())};
+  return {kind:"file", url: URL.createObjectURL(await r.blob())};
 }
 const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); return L.length ? L.filter(c => /[가-힣ㄱ-ㆎ]/.test(c)).length / L.length : 0; };
 
@@ -319,7 +335,7 @@ async function pipeline(w, wav, g, tRel){
   try {
     const text = await transcribe(wav.blob, s);
     if (g !== gen) return;
-    if (!text){ setState("IDLE", "인식되지 않았습니다"); return; }
+    if (!text){ setState("IDLE", "인식되지 않았습니다"); afterPlayback(); return; }
     const h = hangulRatio(text);                    // 버튼을 잘못 누른 경우 방향 보정
     if (s === "ko" && h < 0.2){ w = "patient"; s = p; d = "ko"; }
     else if (s !== "ko" && h > 0.5){ w = "doctor"; s = "ko"; d = p; }
@@ -330,28 +346,90 @@ async function pipeline(w, wav, g, tRel){
     show(out, text);
     const audio = await speech(out, d);
     if (g !== gen) return;
-    if (!audio){ setState("IDLE", "이 언어는 기기 음성이 없어 자막만 표시합니다"); return; }
+    if (!audio){ setState("IDLE", "이 언어는 기기 음성이 없어 자막만 표시합니다"); afterPlayback(); return; }
     $("diag").textContent += `  |  첫 음성까지 ${Math.round((now() - tRel) * 1000)} ms`;
     lastAudio = audio;
-    setState("SPEAK");
+    setState("SPEAK", rtFallbackNote || undefined); rtFallbackNote = "";
     play(audio, g);
   } catch (e){
     if (g === gen) setState("ERR", "오류: " + e.message.slice(0, 80));
   }
 }
+const audioEl = new Audio(); audioEl.playsInline = true;
+let rtFallbackNote = "";
+
+/* ── GPT 음성: Realtime API(WebRTC)에 연결해 두고, 번역문을 그대로 읽게 함 ── */
+const rt = {
+  pc: null, dc: null, el: null, ready: null, onDone: null, timer: 0, speaking: false,
+  connect(){
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      const pc = new RTCPeerConnection();
+      this.el = this.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
+      pc.ontrack = e => { this.el.srcObject = e.streams[0]; this.el.play().catch(() => {}); };
+      pc.addTransceiver("audio", {direction: "sendrecv"});          // 마이크는 보내지 않음 (출력만 사용)
+      const dc = pc.createDataChannel("oai-events");
+      dc.onmessage = e => this.event(JSON.parse(e.data));
+      const opened = new Promise((ok, no) => { dc.onopen = ok; setTimeout(() => no(new Error("연결 시간 초과")), 10000); });
+      pc.onconnectionstatechange = () => { if (["failed","closed","disconnected"].includes(pc.connectionState)) this.reset(); };
+      await pc.setLocalDescription(await pc.createOffer());
+      const session = {type: "realtime", model: cfg.tts, output_modalities: ["audio"],
+        audio: {input: {turn_detection: null}, output: {voice: "marin"}},
+        instructions: "You are a text-to-speech reader for a medical clinic. Only read aloud the exact text you are given, calmly and clearly at a slightly slow pace. Never add, omit, translate, answer or comment on anything."};
+      const form = new FormData(); form.set("sdp", pc.localDescription.sdp); form.set("session", JSON.stringify(session));
+      const r = await fetch("https://api.openai.com/v1/realtime/calls", {method: "POST", headers: {Authorization: "Bearer " + cfg.key}, body: form});
+      if (!r.ok) { let m = r.status + ""; try { m += " " + (await r.json()).error.message; } catch {} throw new Error(m); }
+      await pc.setRemoteDescription({type: "answer", sdp: await r.text()});
+      await opened;
+      this.pc = pc; this.dc = dc;
+    })();
+    this.ready.catch(() => this.reset());
+    return this.ready;
+  },
+  reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish(); },
+  say(text, lang, onDone){
+    this.stop(); this.onDone = onDone; this.speaking = true;
+    if (this.el) { this.el.muted = false; this.el.play().catch(() => {}); }
+    this.dc.send(JSON.stringify({type: "response.create", response: {
+      conversation: "none", output_modalities: ["audio"], input: [],
+      instructions: `Say exactly the following, in ${NAME[lang] || lang}, word for word:\n${text}`}}));
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.finish(), 60000);   // 안전장치
+  },
+  event(ev){
+    if (ev.type === "output_audio_buffer.stopped" || ev.type === "output_audio_buffer.cleared") this.finish();
+    if (ev.type === "response.done" && ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish();
+    if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish(); }
+  },
+  finish(){ clearTimeout(this.timer); if (!this.speaking) return; this.speaking = false; const f = this.onDone; this.onDone = null; f && f(); },
+  stop(){
+    if (!this.speaking) return;
+    this.onDone = null; this.speaking = false; clearTimeout(this.timer);
+    if (this.el) this.el.muted = true;                                   // 즉시 소리 끊기
+    try { this.dc?.send(JSON.stringify({type: "response.cancel"})); this.dc?.send(JSON.stringify({type: "output_audio_buffer.clear"})); } catch {}
+  },
+};
+function toPlayback(){
+  if (stream) closeMic();                                         // iPhone: 마이크가 열려 있으면 소리가 막히거나 수화기로 나감
+  if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} }
+}
+function afterPlayback(){ if (cfg.always && state === "IDLE") openMic().catch(() => {}); }
 function play(a, g){
-  stopPlayer();
-  const done = n => () => { if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); } };
-  if (a.kind === "device"){
+  stopPlayer(); toPlayback();
+  const done = n => () => { if (player === n){ player = null; if (g === gen && state === "SPEAK") setState("IDLE"); afterPlayback(); } };
+  if (a.kind === "rt"){
+    const n = {stop(){ rt.stop(); }};
+    player = n; rt.say(a.text, a.lang, done(n));
+  } else if (a.kind === "device"){
     const u = new SpeechSynthesisUtterance(a.text);
     u.voice = deviceVoice(a.lang); u.lang = u.voice?.lang || BCP[a.lang] || a.lang; u.rate = 0.95;
     const n = {stop(){ speechSynthesis.cancel(); }};
     u.onend = u.onerror = done(n);
     player = n; speechSynthesis.speak(u);
   } else {
-    const n = ctx.createBufferSource(); n.buffer = a.buf; n.connect(ctx.destination);
-    n.onended = done(n);
-    player = n; n.start();
+    const n = {stop(){ audioEl.pause(); }};
+    audioEl.onended = audioEl.onerror = done(n);
+    audioEl.src = a.url; player = n;
+    audioEl.play().catch(e => { setState("ERR", "재생 실패: " + e.message); });
   }
 }
 function stopPlayer(){ if (player){ const p = player; player = null; try { p.stop(); } catch {} } }
@@ -374,15 +452,45 @@ $("btnStart").onclick = async () => {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();   // iPhone: 버튼 터치 안에서 만들어야 소리가 남
     await ctx.resume();
-    if ("speechSynthesis" in window){ speechSynthesis.getVoices(); const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
-    if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
-    if (cfg.always) await openMic(); else closeMic();
+    unlockAudio();
+    if (/realtime/.test(cfg.tts)) { rt.reset(); rt.connect().catch(e => { $("diag").textContent = "GPT 음성 연결 실패: " + e.message.slice(0, 80); }); }
+    if (cfg.always) { if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} } await openMic(); }
+    else { closeMic(); if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} } }
     try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
     $("sheet").classList.remove("show"); $("err").textContent = "";
     setState("IDLE");
   } catch (e){
     $("err").textContent = "마이크 권한이 필요합니다: " + e.message;
   }
+};
+function unlockAudio(){                                             // 반드시 버튼 터치 안에서 호출
+  rt.el = rt.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
+  rt.el.play().catch(() => {});
+  if ("speechSynthesis" in window){ speechSynthesis.getVoices(); const u = new SpeechSynthesisUtterance("."); u.volume = 0; speechSynthesis.speak(u); }
+  audioEl.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="; audioEl.play().catch(() => {});
+}
+$("btnTest").onclick = async () => {
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume();
+  toPlayback(); unlockAudio();
+  const testTts = $("mTts").value.trim() || DEF.tts, testKey = $("key").value.trim();
+  if (/realtime/.test(testTts) && testKey.startsWith("sk-")) {
+    cfg.key = testKey; cfg.tts = testTts;
+    $("err").textContent = "GPT 음성 연결 중…";
+    try {
+      await rt.connect();
+      $("err").textContent = "재생 중…";
+      rt.say("소리가 잘 들리시나요?", "ko", () => { $("err").textContent = "GPT 음성 재생 완료"; });
+      return;
+    } catch (e) { $("err").textContent = "GPT 음성 연결 실패: " + e.message.slice(0, 80) + " → 기기 음성으로 테스트"; }
+  }
+  if (!("speechSynthesis" in window)) { $("err").textContent = "이 브라우저는 기기 음성을 지원하지 않습니다"; return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance("소리가 잘 들리시나요?"); u.lang = "ko-KR"; u.rate = 0.95;
+  const v = deviceVoice("ko"); if (v) u.voice = v;
+  u.onend = () => { $("err").textContent = `재생 완료 · 기기 음성 ${speechSynthesis.getVoices().length}개`; };
+  u.onerror = e => { $("err").textContent = "음성 오류: " + (e.error || ""); };
+  $("err").textContent = "재생 중…";
+  speechSynthesis.speak(u);
 };
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState === "visible"){
