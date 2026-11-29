@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0f172a">
 <title>진료 통역</title>
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=16">
+<link rel="manifest" href="manifest.webmanifest?v=17">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -20,10 +20,14 @@ body{position:fixed;top:0;left:0;right:0;height:100%;display:flex;flex-direction
 /* 레이아웃 고정: 가운데 자막 영역(.text)만 늘어나고 줄어듦. 나머지는 모두 높이를 고정해 언어·문구가 바뀌어도 버튼 위치가 움직이지 않게 함 */
 .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-#top{flex:none;height:48px;padding:8px 12px 0;display:flex;gap:8px;align-items:center}
+#top{flex:none;height:62px;padding:6px 12px 0 0;display:flex;gap:6px;align-items:center}
+/* iPhone 홈 화면 앱: 화면 맨 위(상태 표시줄 바로 아래)에 iOS가 흐림 효과를 덧씌움 → 그 높이만큼 비워 둠.
+   대신 위쪽 상태 줄을 없애 자막 영역 크기는 그대로 유지 */
+html.ios-app body{padding-top:calc(env(safe-area-inset-top) + 40px)}
+html.ios-app #top{height:52px;padding-top:0}
 #body{flex:1;display:flex;flex-direction:column;min-height:0;padding:8px 14px 10px;gap:10px}
 #talks{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-#langName{flex:none;height:24px;line-height:24px;text-align:center;color:var(--mute);font-size:14px;padding:0 12px}
+
 .text{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .sub{font-size:clamp(15px,4vw,19px);color:var(--mute)}
@@ -33,8 +37,9 @@ body{position:fixed;top:0;left:0;right:0;height:100%;display:flex;flex-direction
 #pLangName{height:34px;line-height:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-overflow:clip}
 #btnDoctor{background:var(--doc)}#btnPatient{background:var(--pat)}
 .talk.rec{background:var(--rec)!important;transform:scale(.98)}
-#status{flex:1;height:38px;line-height:24px;text-align:center;font-weight:600;padding:7px 10px;border-radius:10px;background:#1f2937;font-size:15px}
-#langs{flex:none;height:50px;display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;padding:0 12px;scrollbar-width:none}
+#status{flex:none;height:32px;line-height:32px;margin:4px 12px 0;padding:0 12px;border-radius:999px;text-align:center;font-size:14px;color:var(--mute);background:transparent;transition:background .15s}
+#status.busy{color:#fff;font-weight:600}
+#langs{flex:1;min-width:0;height:50px;display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;padding:0 12px;scrollbar-width:none}
 #langs::-webkit-scrollbar{display:none}
 .lang{flex:none;height:38px;line-height:20px;white-space:nowrap;border:1px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:999px;padding:8px 12px;font:inherit;font-size:14px}
 select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2e8f0;background:#334155}
@@ -55,11 +60,10 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <body>
 
 <div id="top">
-  <div id="status" class="one">대기 중</div>
+  <div id="langs"></div>
   <button class="icon" id="btnSettings" title="설정">⚙</button>
 </div>
-<div id="langs"></div>
-<div id="langName" class="one"></div>
+<div id="status" class="one"></div>
 
 <main id="body">
   <div class="text"><div class="main" id="main" dir="auto"></div><div class="sub" id="sub" dir="auto"></div></div>
@@ -73,7 +77,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet show" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v16</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v17</p><p>버튼을 누르고 있는 동안만 녹음하고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -162,11 +166,14 @@ let player = null, lastAudio = null, wakeLock = null;
 
 /* ── 화면 ── */
 const STATUS = {IDLE:["대기 중","#1f2937"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
+let langLabel = "";
 function setState(s, note){
   state = s;
   const [t, c] = STATUS[s];
-  $("status").textContent = note || t + (who && s !== "IDLE" ? (who === "doctor" ? " · 의사" : " · 환자") : "");
-  $("status").style.background = c;
+  const idle = s === "IDLE" && !note, st = $("status");
+  st.textContent = idle ? langLabel : (note || t + (who && s !== "IDLE" ? (who === "doctor" ? " · 의사" : " · 환자") : ""));
+  st.classList.toggle("busy", !idle);
+  st.style.background = idle ? "transparent" : c;
   $("btnDoctor").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "doctor");
   $("btnPatient").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "patient");
 }
@@ -179,7 +186,8 @@ function renderLangs(){
   const l = BYCODE[langCode];
   $("pLabel").textContent = "환자 말하기";
   $("pLangName").textContent = l[4];
-  $("langName").textContent = `환자 언어: ${l[2]} (${l[3]})`;
+  langLabel = `환자 언어: ${l[2]} (${l[3]})`;
+  if (state === "IDLE" && !$("status").classList.contains("busy")) $("status").textContent = langLabel;
 }
 function selectLang(c){
   if (!BYCODE[c] || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return; }
@@ -538,17 +546,18 @@ document.addEventListener("visibilitychange", async () => {
 
 /* iPhone 홈 화면 앱 모드: Safari가 화면 높이를 상단 상태 표시줄만큼 짧게 알려 주는 버그가 있어
    실제 화면 크기(screen)로 직접 높이를 맞춤 */
+if (IOS && (navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches)) document.documentElement.classList.add("ios-app");
 function fitHeight(){
-  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const standalone = navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches;
   let h = innerHeight;
   const safeTop = parseFloat(getComputedStyle(document.body).paddingTop) || 0;   // 투명 상태 표시줄이면 0보다 큼
   if (standalone && IOS && safeTop > 0) {
-    const landscape = matchMedia("(orientation: landscape)").matches;
+    const landscape = window.matchMedia?.("(orientation: landscape)").matches;
     h = Math.max(innerHeight, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
   }
   document.body.style.height = h + "px";
 }
-const VERSION = "v16";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v17";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
