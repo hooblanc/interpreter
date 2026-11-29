@@ -1,7 +1,7 @@
 {
   "name": "진료 통역",
   "short_name": "진료 통역",
-  "start_url": "./",
+  "start_url": "./?src=app",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
