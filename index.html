@@ -16,7 +16,7 @@
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow:hidden}
-body{position:fixed;inset:0;height:auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{position:fixed;top:0;left:0;right:0;height:100%;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* 레이아웃 고정: 가운데 자막 영역(.text)만 늘어나고 줄어듦. 나머지는 모두 높이를 고정해 언어·문구가 바뀌어도 버튼 위치가 움직이지 않게 함 */
 .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #top{flex:none;height:48px;padding:8px 12px 0;display:flex;gap:8px;align-items:center}
@@ -534,6 +534,20 @@ document.addEventListener("visibilitychange", async () => {
     try { await ctx?.resume(); wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
   }
 });
+
+/* iPhone 홈 화면 앱 모드: Safari가 화면 높이를 상단 상태 표시줄만큼 짧게 알려 주는 버그가 있어
+   실제 화면 크기(screen)로 직접 높이를 맞춤 */
+function fitHeight(){
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  let h = innerHeight;
+  if (standalone && IOS) {
+    const landscape = matchMedia("(orientation: landscape)").matches;
+    h = Math.max(innerHeight, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
+  }
+  document.body.style.height = h + "px";
+}
+fitHeight();
+addEventListener("resize", fitHeight); addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
 
 fillSheet(); renderLangs(); setState("IDLE");
 show("", "버튼을 누르고 있는 동안 말씀하세요");
