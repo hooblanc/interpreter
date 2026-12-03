@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=29">
+<link rel="manifest" href="manifest.webmanifest?v=30">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -92,13 +92,13 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v29</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v30</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
     <label for="mMt">번역 모델</label><input type="text" id="mMt">
     <label for="mTts">음성 출력 (GPT 음성: gpt-realtime-2.1-mini · device = 휴대폰 내장 음성)</label><input type="text" id="mTts">
-    <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 항상 켜 두기 (첫 음절 잘림 방지 · iPhone에서는 소리가 안 날 수 있어 끔 권장)</label></div>
+    <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 대기 중에도 켜 두기 (버튼 반응이 빨라지고 첫마디가 잘리지 않음 · 번역 소리가 작거나 안 나면 끄세요)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">저장하고 시작</button>
@@ -170,7 +170,9 @@ const store = {
 let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1"};
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 if (!IOS) document.head.append(Object.assign(document.createElement("meta"), {name: "theme-color", content: "#0f172a"}));   // 갤럭시 Chrome 상단 막대 색
-if (IOS && store.get("iosfix", "") !== "1") { cfg.always = false; store.set("always", "0"); store.set("iosfix", "1"); }
+if (IOS && store.get("iosfix", "") !== "1") { store.set("iosfix", "1"); }
+// v30: 버튼 반응 속도를 위해 마이크를 대기 중에 켜 둠 (번역 음성이 나올 때만 잠깐 끄고 다시 켬)
+if (store.get("micv2", "") !== "1") { cfg.always = true; store.set("always", "1"); store.set("micv2", "1"); }
 if (store.get("ttsv2", "") !== "1") { if (cfg.tts === "device") { cfg.tts = DEF.tts; store.set("tts", cfg.tts); } store.set("ttsv2", "1"); }
 for (const k of ["stt","mt","tts"]) if (RETIRED[cfg[k]] === k) { cfg[k] = DEF[k]; store.set(k, cfg[k]); }   // 예전 기본값을 저장해 둔 경우 자동 교체
 // 선택 언어는 코드로 저장. 예전 버전(순서 번호로 저장)도 자동 변환
@@ -236,6 +238,7 @@ $("langs").addEventListener("change", e => { if (e.target.id === "langAll" && e.
 function show(main, sub){ $("main").textContent = main; $("sub").textContent = sub; }
 
 /* ── 마이크: 계속 받아서 ring buffer에 보관, 누르는 동안만 모음 ── */
+const micLive = () => !!stream && stream.getTracks().some(t => t.readyState === "live");
 async function openMic(){
   if (stream) return;
   stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
@@ -288,6 +291,7 @@ async function press(w){
   who = w; pressT = now();
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
   try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
+  if (stream && !micLive()) closeMic();            // 끊긴 마이크는 다시 엶
   if (!cfg.always || !stream) {
     try { await openMic(); } catch (e) { setState("ERR", "마이크를 열 수 없습니다"); return; }
     if (!held[w]) { closeMic(); return; }          // 마이크가 열리기 전에 이미 손을 뗀 경우
@@ -636,6 +640,7 @@ $("btnStart").onclick = async () => {
 let audioReady = false;
 function wakeAudio(){                                               // 화면 터치 안에서 호출. 처음 한 번만 실제로 준비
   try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch {}
+  if (cfg.always && !micLive()) { closeMic(); openMic().catch(() => {}); }
   if (audioReady) return;
   audioReady = true;
   unlockAudio();
@@ -691,7 +696,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v29";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v30";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -728,8 +733,17 @@ function primeMic(){
     .then(s => s.getTracks().forEach(t => t.stop()))
     .catch(() => { micPrimed = false; });
 }
-if (cfg.key) primeMic();
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cfg.key && state === "IDLE") { micPrimed = false; primeMic(); } });
+if (cfg.key) {
+  if (cfg.always) {
+    try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    micPrimed = true; openMic().catch(() => { micPrimed = false; primeMic(); });
+  } else primeMic();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !cfg.key || state !== "IDLE") return;
+  if (cfg.always) { if (!micLive()) { closeMic(); openMic().catch(() => {}); } }
+  else { micPrimed = false; primeMic(); }
+});
 try { navigator.storage?.persist?.(); } catch {}                    // 저장 공간을 '지우지 말아 달라'고 요청
 show("", "버튼을 누르고 있는 동안 말씀하세요");
 }
