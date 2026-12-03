@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=33">
+<link rel="manifest" href="manifest.webmanifest?v=34">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -93,7 +93,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v33</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v34</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -102,7 +102,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 대기 중에도 켜 두기 (버튼 반응이 빨라지고 첫마디가 잘리지 않음 · 번역 소리가 작거나 안 나면 끄세요)</label></div>
     <div class="row"><input type="checkbox" id="live"><label for="live" style="margin:0">실시간 인식 (말하는 동안 미리 인식해서 더 빠름 · 인식이 이상하면 끄세요)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
-    <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5">최근 처리: 아직 없음</div>
+    <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5;white-space:pre-line">최근 처리: 아직 없음</div>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">저장하고 시작</button>
   </div>
@@ -252,7 +252,7 @@ let langCode = "auto";   // 앱을 켤 때마다 '자동 감지'로 시작 (최�
 let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); if (Array.isArray(r)) return r.filter(c => BYCODE[c]); } catch {} return ["vi","en","zh","uz","ne"]; })();
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
-let player = null, lastAudio = null, wakeLock = null, shown = ["", ""];
+let player = null, lastAudio = null, wakeLock = null, shown = ["", ""], turnFile = false;
 
 /* ── 화면 ── */
 const STATUS = {IDLE:["대기 중","#1f2937"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
@@ -390,7 +390,9 @@ async function press(w){
   const pre = preRoll();
   chunks = [pre];
   const liveLang = w === "doctor" ? "ko" : (langCode === "auto" ? "" : langCode);
+  turnFile = false;
   if (langCode === "auto" && w === "doctor") ls.cancel();          // 아직 환자 언어를 모름 → 보내지 않음
+  else if (liveLang && abPick()) { ls.cancel(); turnFile = true; } // 실시간 인식 비교용: 이번엔 파일 인식으로 재 봄
   else if (ls.begin(liveLang)) ls.feed(pre);                       // 누르기 직전 0.3초도 함께
   clearTimeout(maxTimer); maxTimer = setTimeout(() => release(w), T.MAX * 1000);
   shown = [$("main").textContent, $("sub").textContent];             // 짧은 탭이면 되돌림
@@ -419,7 +421,7 @@ function finalize(){
   setState("WORK");
   const wav = toWav(parts, ctx.sampleRate);
   const liveP = (wav.sec < 0.3 || wav.db < -70) ? (ls.cancel(), null) : ls.end();
-  pipeline(who, wav, gen, relT, liveP);
+  pipeline(who, wav, gen, relT, liveP, turnFile);
 }
 
 /* ── 실시간 인식: 버튼을 누르는 동안 음성을 바로 서버로 보내 두고, 손을 떼면 결과만 받음 ──
@@ -614,10 +616,11 @@ async function fileSTT(wav, lang){
   return {text: r.text, lang: r.lang, info};
 }
 // 인식: 실시간 결과를 먼저 기다리고, 늦거나 실패하면 녹음 파일로 (둘 다 돌 때는 먼저 끝난 쪽). 화면이 바뀌었으면 null
-async function recognize(wav, lang, liveP, g){
+async function recognize(wav, lang, liveP, g, forced){
   if (!liveP) {
     const v = await fileSTT(wav, lang);
-    if (lang) v.info.why = ls.whyNot();
+    if (forced) v.info.file = "비교용 파일 인식 · " + v.info.file;
+    else if (lang) v.info.why = ls.whyNot();
     return v;
   }
   const t = await Promise.race([liveP, new Promise(r => setTimeout(r, LIVE_WAIT))]);
@@ -788,30 +791,81 @@ Output ONLY one line of JSON: {"lang":"xx","ko":"Korean translation"}`;
 }
 const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); return L.length ? L.filter(c => /[가-힣ㄱ-ㆎ]/.test(c)).length / L.length : 0; };
 
+/* ── 처리 시간 기록: 방금 1번 · 최근 5번 평균 · 실시간/파일 인식 비교 (시간은 모두 손을 뗀 순간부터) ── */
 let tm = {};
 const secs = (a, b) => (b - a).toFixed(1);
 let lastRun = {};
-function timing(){
-  const t = tm, parts = [];
-  if (t.stt) parts.push(`인식 ${secs(t.rel, t.stt)}s`);
-  if (t.mt && t.stt) parts.push(`번역 ${secs(t.stt, t.mt)}s${t.tier ? (/fast|priority/i.test(t.tier) ? " (Fast)" : " (일반)") : ""}`);
-  if (t.say) parts.push(`첫 음성까지 ${secs(t.rel, t.say)}s`);
-  const line = parts.join(" · ");
-  lastRun.line = line;
-  const r = lastRun;
-  const info = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), line, r.retry, r.why,
+const jget = (k, d) => { try { const v = JSON.parse(store.get(k, "null")); return v ?? d; } catch { return d; } };
+let hist = jget("hist", []); if (!Array.isArray(hist)) hist = [];
+const AB_NEW = () => ({live: [], file: [], verdict: "", n: 0});
+let ab = jget("ab", null); if (!ab || !Array.isArray(ab.live) || !Array.isArray(ab.file)) ab = AB_NEW();
+const AB_NEED = 8, AB_GAP = 0.3;                 // 각 8번씩 모이면 판정, 0.3초 이상 빨라야 실시간 유지
+const avgOf = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : NaN;
+const avgTrim = a => avgOf(a.length >= 3 ? [...a].sort((p, q) => p - q).slice(0, -1) : a);   // 가장 느린 1번은 빼고 평균 (일시적인 지연에 판정이 흔들리지 않게)
+function runLine(t, full){
+  const p = [];
+  if (t.stt) p.push(`인식 ${secs(t.rel, t.stt)}s`);
+  if (t.mt && t.stt) p.push(`번역 ${secs(t.stt, t.mt)}s${full && t.tier ? (/fast|priority/i.test(t.tier) ? " (Fast)" : " (일반)") : ""}`);
+  if (t.say && (full || !t.sound)) p.push(`음성 요청 ${secs(t.rel, t.say)}s`);
+  if (t.sound) p.push(`실제 소리 ${secs(t.rel, t.sound)}s`);
+  return p.join(" · ");
+}
+function abLine(){
+  const f = x => typeof x === "number" && !isNaN(x) ? x.toFixed(1) + "s" : "-";
+  const r = ab.res || {};
+  if (ab.verdict === "off") return `실시간 인식 자동 꺼짐: 실시간 ${f(r.live)} · 파일 ${f(r.file)} → 0.3초 이상 빠르지 않아 비용 절약 (다시 켜면 새로 비교)`;
+  if (ab.verdict === "keep") return `실시간 인식 유지: 실시간 ${f(r.live)} · 파일 ${f(r.file)} (${(r.file - r.live).toFixed(1)}초 빠름)`;
+  if (cfg.live === false) return "";
+  return `실시간 인식 비교 중: 실시간 ${f(avgTrim(ab.live))} (${Math.min(ab.live.length, AB_NEED)}/${AB_NEED}번) · 파일 ${f(avgTrim(ab.file))} (${Math.min(ab.file.length, AB_NEED)}/${AB_NEED}번)`;
+}
+function updPerf(){
+  const r = lastRun, t = tm;
+  const run = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), runLine(t, true), r.retry, r.why,
     store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : ""].filter(Boolean).join(" · ");
-  if ($("perf")) $("perf").textContent = "최근 처리: " + info;
-  return line;
+  const lines = ["최근 처리: " + (run || "아직 없음")];
+  if (hist.length) {
+    const col = k => hist.map(h => h[k]).filter(v => typeof v === "number");
+    const parts = [["인식", "s"], ["번역", "m"], ["실제 소리", "p"]].map(([n, k]) => { const v = col(k); return v.length ? `${n} ${avgOf(v).toFixed(1)}s` : ""; });
+    lines.push(`최근 ${hist.length}번 평균: ${parts.filter(Boolean).join(" · ")}`);
+  }
+  lines.push(abLine());
+  if ($("perf")) $("perf").textContent = lines.filter(Boolean).join("\n");
+  if (t.stt) $("diag").textContent = runLine(t, false);
+}
+function commitRun(){                             // 통역 한 번이 끝나면 최근 5번 기록에 추가
+  const t = tm; if (!t.stt || t.saved) return; t.saved = true;
+  hist.push({s: +(t.stt - t.rel).toFixed(2), m: t.mt ? +(t.mt - t.stt).toFixed(2) : null, p: t.sound ? +(t.sound - t.rel).toFixed(2) : null});
+  while (hist.length > 5) hist.shift();
+  store.set("hist", JSON.stringify(hist));
+  updPerf();
+}
+// 실시간 인식 비교: 켜져 있는 동안 3번에 1번은 파일 인식으로 재 보고, 양쪽이 8번씩 모이면 판정
+function abPick(){                                // true → 이번 차례는 비교용 파일 인식
+  if (cfg.live === false || ab.verdict || ab.file.length >= AB_NEED) return false;
+  ab.n = (ab.n || 0) + 1; store.set("ab", JSON.stringify(ab));
+  return ab.n % 3 === 0;
+}
+function abAdd(kind, sec){
+  if (cfg.live === false || ab.verdict || !(sec > 0 && sec < 30)) return;
+  const a = ab[kind]; a.push(+sec.toFixed(2)); while (a.length > 10) a.shift();
+  if (ab.live.length >= AB_NEED && ab.file.length >= AB_NEED) {
+    const L = avgTrim(ab.live), F = avgTrim(ab.file);
+    ab.res = {live: +L.toFixed(2), file: +F.toFixed(2)};
+    if (F - L < AB_GAP) {                         // 0.3초 이상 빠르지 않음 → 비용이 더 드는 실시간 인식은 끔
+      ab.verdict = "off"; cfg.live = false; store.set("live", "0"); ls.close();
+      if ($("live")) $("live").checked = false;
+    } else ab.verdict = "keep";
+  }
+  store.set("ab", JSON.stringify(ab));
 }
 // 문장 하나를 읽고, 다 읽으면 끝나는 Promise. 소리를 낼 수 없으면 false
 async function sayPart(t, lang, g, note){
   const a = await speech(t, lang);
   if (g !== gen) return false;
   if (!a) return false;
-  if (!tm.say) { tm.say = now(); $("diag").textContent = timing(); }
+  if (!tm.say) { tm.say = now(); updPerf(); }
   setState("SPEAK", rtFallbackNote || note); rtFallbackNote = "";
-  await new Promise(res => play(a, g, res));
+  await new Promise(res => play(a, g, res, () => { if (g === gen && !tm.sound) { tm.sound = now(); updPerf(); } }));
   return true;
 }
 // 번역을 받아 오는 대로 첫 문장부터 읽기 시작하고, 나머지는 이어서 읽음
@@ -826,7 +880,7 @@ async function translateAndSpeak(text, s, d, g, note){
   tm.mt = now();
   if (g !== gen) return;
   if (!out) { show("", text); setState("IDLE", "번역 결과가 없습니다 · 다시 말씀해 주세요"); afterPlayback(); return; }
-  show(out, text); if (tm.say) $("diag").textContent = timing();
+  show(out, text); updPerf();
   lastAudio = {text: out, lang: d, sub: text};
   await speakRest(out, first, firstDone, d, g, note);
 }
@@ -839,10 +893,11 @@ async function speakRest(out, first, firstDone, d, g, note){
     if (g !== gen) return;
   }
   if (rest) { spoke = (await sayPart(rest, d, g, note)) || spoke; if (g !== gen) return; }
+  commitRun();
   setState("IDLE", spoke ? undefined : "이 언어는 기기 음성이 없어 자막만 표시합니다");
   afterPlayback();
 }
-async function pipeline(w, wav, g, tRel, liveP){
+async function pipeline(w, wav, g, tRel, liveP, forced){
   tm = {rel: tRel};
   const p = langCode;
   let s = w === "doctor" ? "ko" : p, d = w === "doctor" ? p : "ko";
@@ -855,9 +910,12 @@ async function pipeline(w, wav, g, tRel, liveP){
       setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요" : "목소리가 들리지 않았습니다 · 다시 눌러 말씀해 주세요");
       afterPlayback(); return;
     }
-    const rec = await recognize(wav, p === "auto" ? null : s, liveP, g);
+    const hint = p === "auto" ? null : s;           // 언어 힌트 (자동 감지 첫마디는 없음)
+    const rec = await recognize(wav, hint, liveP, g, forced);
     if (!rec || g !== gen) return;
     tm.stt = now(); lastRun = rec.info;
+    if (hint) abAdd(liveP ? "live" : "file", tm.stt - tRel);   // 실시간/파일 인식 시간 비교용
+    updPerf();
     const text = rec.text;
     if (!text){ setState("IDLE", "인식되지 않았습니다"); afterPlayback(); return; }
     if (p === "auto") {                             // 언어 감지 + 한국어 번역
@@ -950,14 +1008,14 @@ const rt = {
         an.getFloatTimeDomainData(buf);
         let sum = 0; for (const v of buf) sum += v * v;
         const loud = Math.sqrt(sum / buf.length) > 0.01, t = performance.now();
-        if (loud) { this.lastLoud = t; this.heard = true; }
+        if (loud) { this.lastLoud = t; this.heard = true; if (this.speaking) this.sounded(); }
         if (this.speaking && this.genDone && t - (this.lastLoud || 0) > 800 && (this.heard || t - this.genDone > 2500)) this.finish();
       }, 100);
     } catch {}
   },
   reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish(); },
-  say(text, lang, onDone){
-    this.stop(); this.onDone = onDone; this.speaking = true; this.genDone = 0; this.heard = false;
+  say(text, lang, onDone, onSound){
+    this.stop(); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
     this.curResp = null; this.started = false;
     if (this.el) { this.el.muted = false; this.el.play().catch(() => {}); }
     this.dc.send(JSON.stringify({type: "response.create", response: {
@@ -970,7 +1028,7 @@ const rt = {
     if (ev.type === "response.created") { this.curResp = ev.response?.id || null; return; }
     const rid = ev.response_id || ev.response?.id;
     if (rid && this.curResp && rid !== this.curResp) return;   // 앞 문장의 늦은 신호는 무시
-    if (ev.type === "output_audio_buffer.started") { this.started = true; return; }
+    if (ev.type === "output_audio_buffer.started") { this.started = true; this.sounded(); return; }
     if (ev.type === "output_audio_buffer.stopped" || ev.type === "output_audio_buffer.cleared") {
       if (this.started || (rid && rid === this.curResp)) this.finish();   // 이번 문장의 '끝'만 인정
       return;
@@ -981,10 +1039,11 @@ const rt = {
     }
     if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish(); }
   },
-  finish(){ clearTimeout(this.timer); if (!this.speaking) return; this.speaking = false; const f = this.onDone; this.onDone = null; f && f(); },
+  sounded(){ const f = this.onSound; this.onSound = null; f && f(); },   // 소리가 실제로 나오기 시작함 (한 번만)
+  finish(){ clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; const f = this.onDone; this.onDone = null; f && f(); },
   stop(){
     if (!this.speaking) return;
-    this.onDone = null; this.speaking = false; clearTimeout(this.timer);
+    this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer);
     if (this.el) this.el.muted = true;                                   // 즉시 소리 끊기
     try { this.dc?.send(JSON.stringify({type: "response.cancel"})); this.dc?.send(JSON.stringify({type: "output_audio_buffer.clear"})); } catch {}
   },
@@ -999,8 +1058,9 @@ function afterPlayback(){
   openMic().catch(() => {});
 }
 let utter = null, pollT = 0, guardT = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
-function play(a, g, then){
+function play(a, g, then, onSound){
   stopPlayer(); toPlayback();
+  let sounded = false; const sound = () => { if (!sounded) { sounded = true; try { onSound && onSound(); } catch {} } };
   const done = n => () => {
     clearInterval(pollT); clearTimeout(guardT);
     if (player !== n) return;
@@ -1014,23 +1074,23 @@ function play(a, g, then){
   if (a.kind === "rt" && !(rt.dc && rt.dc.readyState === "open")) a = {kind: "device", text: a.text, lang: a.lang};
   if (a.kind === "rt"){
     const n = {stop(){ rt.stop(); }};
-    player = n; rt.say(a.text, a.lang, done(n)); guard(n);
+    player = n; rt.say(a.text, a.lang, done(n), sound); guard(n);
   } else if (a.kind === "device"){
     const u = utter = new SpeechSynthesisUtterance(a.text);
     u.voice = deviceVoice(a.lang); u.lang = u.voice?.lang || BCP[a.lang] || a.lang; u.rate = 0.95;
     const n = {stop(){ speechSynthesis.cancel(); }};
-    u.onend = u.onerror = done(n);
+    u.onstart = sound; u.onend = u.onerror = done(n);
     player = n; speechSynthesis.speak(u); guard(n);
     // iPhone에서 onend가 안 오는 경우 대비: 실제로 말하고 있는지 주기적으로 확인
     let started = false, idle = 0; const t0 = performance.now();
     clearInterval(pollT);
     pollT = setInterval(() => {
-      if (speechSynthesis.speaking || speechSynthesis.pending) { started = true; idle = 0; return; }
+      if (speechSynthesis.speaking || speechSynthesis.pending) { if (!speechSynthesis.pending) sound(); started = true; idle = 0; return; }
       if (++idle >= 2 && (started || performance.now() - t0 > 1500)) done(n)();
     }, 300);
   } else {
     const n = {stop(){ audioEl.pause(); }};
-    audioEl.onended = audioEl.onerror = done(n);
+    audioEl.onended = audioEl.onerror = done(n); audioEl.onplaying = () => { audioEl.onplaying = null; sound(); };
     audioEl.src = a.url; player = n; guard(n);
     audioEl.play().catch(e => { setState("ERR", "재생 실패: " + e.message); });
   }
@@ -1066,10 +1126,13 @@ $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.k
 
 function fillSheet(){ $("key").value = cfg.key; $("mStt").value = cfg.stt; $("mMt").value = cfg.mt; $("mTts").value = cfg.tts; $("always").checked = cfg.always; $("live").checked = cfg.live !== false; }
 $("btnStart").onclick = async () => {
+  const wasLive = cfg.live !== false;
   cfg = {key: $("key").value.trim(), stt: $("mStt").value.trim() || DEF.stt, mt: $("mMt").value.trim() || DEF.mt, tts: $("mTts").value.trim() || DEF.tts, always: $("always").checked, live: $("live").checked};
   if (!cfg.key.startsWith("sk-")){ $("err").textContent = "API key를 확인해 주세요 (sk-로 시작)"; return; }
   for (const k of ["key","stt","mt","tts"]) store.set(k, cfg[k]);
   store.set("always", cfg.always ? "1" : "0"); store.set("live", cfg.live ? "1" : "0");
+  if (cfg.live && !wasLive) { ab = AB_NEW(); store.set("ab", JSON.stringify(ab)); }   // 다시 켬 → 실시간/파일 비교를 처음부터
+  updPerf();
   ls.close(); Object.assign(ls, {pausedUntil: 0, pauses: 0, fails: 0, slow: 0, drop: new Set(), lastErr: ""}); if (cfg.live) ls.connect();
   store.set("fastBad", "");                                          // 번역 모델이 바뀌었을 수 있으니 Fast 모드 다시 시도
   try {
@@ -1142,7 +1205,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v33";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v34";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -1167,7 +1230,7 @@ checkUpdate();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state === "IDLE") checkUpdate(); });
 addEventListener("resize", fitHeight); addEventListener("orientationchange", () => setTimeout(fitHeight, 300));
 
-fillSheet(); renderLangs(); setState("IDLE");
+fillSheet(); renderLangs(); setState("IDLE"); updPerf();
 if (!cfg.key) $("sheet").classList.add("show");                    // 처음 한 번만 key 입력
 /* 마이크 권한을 앱이 켜질 때 미리 받아 둠 → 말하기 버튼을 누를 때 권한 창이 끼어들지 않음.
    권한만 받고 마이크는 바로 끔(켜 둔 채로 두면 iPhone에서 소리가 막힐 수 있음) */
