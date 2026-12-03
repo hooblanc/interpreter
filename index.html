@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=28">
+<link rel="manifest" href="manifest.webmanifest?v=29">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -31,6 +31,14 @@ html.ios-app #top{height:52px;padding-top:0}
 .textwrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 #btnReplay{position:absolute;right:0;bottom:0;height:40px;padding:0 16px;border:1px solid #334155;border-radius:999px;background:#1e293b;color:#e2e8f0;font:inherit;font-size:15px;font-weight:600;display:none}
 #btnReplay.show{display:block}
+/* 자동 감지 상태: 환자가 자기 나라 말을 직접 눌러 고르는 화면 (말로 감지하는 것보다 빠르고 정확) */
+#langGrid{position:absolute;inset:0;overflow-y:auto;background:var(--bg);display:none;padding:4px 0 8px}
+#langGrid.show{display:block}
+#langGrid h3{margin:4px 0 10px;text-align:center;font-size:17px;font-weight:600;color:#e2e8f0;line-height:1.4}
+#langGrid h3 small{display:block;font-size:13px;font-weight:400;color:var(--mute)}
+#langGrid .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#langGrid button{min-height:58px;border:1px solid #334155;border-radius:14px;background:#1e293b;color:#f8fafc;font:inherit;font-size:17px;font-weight:600;padding:6px 4px;line-height:1.2}
+#langGrid button small{display:block;font-size:11px;font-weight:400;color:var(--mute);margin-top:2px}
 .text{flex:1;min-height:0;padding-bottom:46px;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .sub{font-size:clamp(20px,5.6vw,26px);line-height:1.35;color:#cbd5e1;margin-top:8px}
@@ -72,6 +80,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
   <div class="textwrap">
     <div class="text"><div class="main" id="main" dir="auto"></div><div class="sub" id="sub" dir="auto"></div></div>
     <button id="btnReplay" type="button" aria-label="다시 듣기">↻ 다시 듣기</button>
+    <div id="langGrid" aria-label="환자 언어 선택"></div>
   </div>
   <div id="talks">
     <button class="talk" id="btnDoctor"><span class="one">의사 말하기</span><small class="one">누르는 동안 말씀하세요</small></button>
@@ -83,7 +92,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v28</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v29</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -184,7 +193,8 @@ function setState(s, note){
   st.style.background = idle ? "transparent" : c;
   $("btnDoctor").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "doctor");
   $("btnPatient").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "patient");
-  $("btnReplay").classList.toggle("show", !!lastAudio && (s === "IDLE" || s === "SPEAK" || s === "ERR"));
+  $("btnReplay").classList.toggle("show", !!lastAudio && (s === "IDLE" || s === "SPEAK" || s === "ERR") && langCode !== "auto");
+  if (typeof updateGrid === "function") updateGrid();
 }
 function renderLangs(){
   const cur = langCode === "auto" ? [] : [langCode];
@@ -196,9 +206,26 @@ function renderLangs(){
   const l = L(langCode);
   $("pLabel").textContent = "환자 말하기";
   $("pLangName").textContent = l[4];
-  langLabel = langCode === "auto" ? "환자 언어: 자동 감지 · 환자가 먼저 말씀하게 해 주세요" : `환자 언어: ${l[2]} (${l[3]})`;
+  langLabel = langCode === "auto" ? "환자 언어: 자동 감지 · 아래에서 고르거나 말씀하게 하세요" : `환자 언어: ${l[2]} (${l[3]})`;
   if (state === "IDLE" && !$("status").classList.contains("busy")) $("status").textContent = langLabel;
+  if (typeof updateGrid === "function") { $("langGrid").innerHTML = ""; updateGrid(); }
 }
+const GRID_FIRST = ["vi","th","zh","uz","ne","id","km","my","tl","en","ru","mn","kk","si","bn","ur"];
+function renderGrid(){
+  const order = [...new Set([...recent, ...GRID_FIRST, ...LANGS.map(l => l[0])])].filter(c => BYCODE[c]);
+  $("langGrid").innerHTML = `<h3>Tap your language · 请选择语言 · ภาษาของคุณ<small>환자가 자기 나라 말을 누르거나, 환자 말하기 버튼을 누르고 말씀하게 하세요</small></h3><div class="g">${
+    order.map(c => `<button type="button" data-c="${c}" dir="auto">${BYCODE[c][2]}<small>${BYCODE[c][3]}</small></button>`).join("")}</div>`;
+}
+function updateGrid(){
+  const show = langCode === "auto" && !["LISTEN","POSTROLL","WORK","SPEAK"].includes(state);
+  if (show && !$("langGrid").childElementCount) renderGrid();
+  $("langGrid").classList.toggle("show", show);
+}
+$("langGrid").addEventListener("click", e => {
+  const b = e.target.closest("button[data-c]"); if (!b) return;
+  wakeAudio(); selectLang(b.dataset.c);
+  setState("IDLE", `환자 언어: ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`);
+});
 function selectLang(c){
   if (!L(c)[0] || (!BYCODE[c] && c !== "auto") || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return; }
   langCode = c; if (c !== "auto") recent = [c, ...recent.filter(x => x !== c)].slice(0, 8);
@@ -303,6 +330,9 @@ async function api(path, body, json = true){
   if (!r.ok){ let m = r.status + ""; try { m += " " + (await r.json()).error.message; } catch {} throw new Error(m); }
   return r;
 }
+let sttLang = "";
+const NAME2CODE = {thai:"th", vietnamese:"vi", english:"en", chinese:"zh", mandarin:"zh", japanese:"ja", tagalog:"tl", filipino:"tl", indonesian:"id", malay:"ms", khmer:"km", burmese:"my", lao:"lo", nepali:"ne", hindi:"hi", bengali:"bn", urdu:"ur", sinhala:"si", tamil:"ta", punjabi:"pa", uzbek:"uz", kazakh:"kk", kyrgyz:"ky", tajik:"tg", russian:"ru", ukrainian:"uk", mongolian:"mn", arabic:"ar", persian:"fa", pashto:"ps", turkish:"tr", hebrew:"he", swahili:"sw", amharic:"am", french:"fr", spanish:"es", portuguese:"pt", german:"de", italian:"it", dutch:"nl", polish:"pl", romanian:"ro", korean:"ko"};
+const normLang = c => { c = String(c || "").toLowerCase().trim(); if (NAME2CODE[c]) return NAME2CODE[c]; if (c === "fil") return "tl"; return c.split(/[-_]/)[0].slice(0, 3); };
 async function transcribe(blob, lang){
   const newApi = /^gpt-(live-)?transcribe/.test(cfg.stt);
   const make = hints => { const f = new FormData(); f.append("file", blob, "speech.wav"); f.append("model", cfg.stt);
@@ -311,12 +341,22 @@ async function transcribe(blob, lang){
       else { f.append("language", lang); if (lang === "ko") f.append("prompt", GLOSSARY); }
     }
     return f; };
-  const run = async hints => ((await (await api("audio/transcriptions", make(hints), false)).json()).text || "").trim();
+  const run = async hints => {
+    const j = await (await api("audio/transcriptions", make(hints), false)).json();
+    sttLang = String(j.languages?.[0]?.code || j.language || "").toLowerCase();   // 음성으로 판단한 언어
+    return (j.text || "").trim();
+  };
+  sttLang = "";
   if (!lang) return run(false);                   // 자동 감지: 언어 힌트 없이
   let t;
   try { t = await run(true); } catch (e) { if (!/^400/.test(e.message)) throw e; t = ""; }   // 힌트 형식이 거부되면 힌트 없이
   if (!t) t = await run(false);
   return t;
+}
+// 추론(reasoning) 모델은 답하기 전에 '생각'하느라 수 초가 걸림 → 번역은 생각 없이 바로(none)
+function tuneMT(body){
+  if (/^(gpt-[5-9]|o\d)/.test(cfg.mt)) body.reasoning_effort = "none";
+  else if (/^gpt-4/.test(cfg.mt)) body.temperature = 0;
 }
 async function translate(text, s, d){
   const sys = `You are a professional medical interpreter in a Korean dermatology clinic, interpreting between a doctor and a patient. You translate ${NAME[s]} into ${NAME[d]}.
@@ -328,7 +368,7 @@ Rules:
 - Use plain, polite, easy-to-understand wording.
 - Output only the ${NAME[d]} translation, with no quotes, tags or notes.`;
   const body = {model: cfg.mt, messages: [{role:"system", content: sys}, {role:"user", content: `<utterance>${text}</utterance>`}]};
-  if (/^gpt-4/.test(cfg.mt)) body.temperature = 0;
+  tuneMT(body);
   const j = await (await api("chat/completions", body)).json();
   return (j.choices?.[0]?.message?.content || "").replace(/<\/?utterance>/g, "").trim();
 }
@@ -359,16 +399,27 @@ async function detectAndTranslate(text){
 2) Translate it faithfully into Korean: do not add or omit anything, keep every number, dose, frequency, body part and drug name exact, use plain polite wording.
 Output ONLY one line of JSON: {"lang":"xx","ko":"Korean translation"}`;
   const body = {model: cfg.mt, messages: [{role: "system", content: sys}, {role: "user", content: `<utterance>${text}</utterance>`}]};
-  if (/^gpt-4/.test(cfg.mt)) body.temperature = 0;
+  tuneMT(body);
   const raw = ((await (await api("chat/completions", body)).json()).choices?.[0]?.message?.content || "").trim();
   try {
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
-    return {lang: String(j.lang || "").toLowerCase().slice(0, 2), ko: String(j.ko || "").trim()};
+    return {lang: String(j.lang || ""), ko: String(j.ko || "").trim()};
   } catch { return {lang: "", ko: raw}; }
 }
 const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); return L.length ? L.filter(c => /[가-힣ㄱ-ㆎ]/.test(c)).length / L.length : 0; };
 
+let tm = {};
+const secs = (a, b) => ((b - a)).toFixed(1);
+function timing(){
+  const t = tm, parts = [];
+  if (t.stt) parts.push(`인식 ${secs(t.rel, t.stt)}s`);
+  if (t.mt) parts.push(`번역 ${secs(t.stt, t.mt)}s`);
+  if (t.say) parts.push(`음성 ${secs(t.mt, t.say)}s`);
+  if (t.say) parts.push(`합계 ${secs(t.rel, t.say)}s`);
+  return parts.join(" · ");
+}
 async function pipeline(w, wav, g, tRel){
+  tm = {rel: tRel};
   const p = langCode;
   let s = w === "doctor" ? "ko" : p, d = w === "doctor" ? p : "ko";
   $("diag").textContent = `[${w}/${s}] 음성 ${wav.sec.toFixed(1)} s, 최대 레벨 ${wav.db.toFixed(0)} dBFS`;
@@ -381,11 +432,20 @@ async function pipeline(w, wav, g, tRel){
       afterPlayback(); return;
     }
     const text = await transcribe(wav.blob, p === "auto" ? null : s);
+    tm.stt = now();
     if (g !== gen) return;
     if (!text){ setState("IDLE", "인식되지 않았습니다"); afterPlayback(); return; }
     if (p === "auto") {                             // 언어 감지 + 한국어 번역
       show("…", text);
-      const r = await detectAndTranslate(text);
+      tm.stt = now();
+      let r, heard = normLang(sttLang);
+      if (heard && heard !== "ko" && BYCODE[heard] && hangulRatio(text) < 0.2) {
+        r = {lang: heard, ko: await translate(text, heard, "ko")};   // 음성 인식이 이미 언어를 알려 줌 → 바로 번역
+      } else {
+        r = await detectAndTranslate(text);         // 모를 때만 글자를 보고 판단
+        r.lang = normLang(r.lang);
+      }
+      tm.mt = now();
       if (g !== gen) return;
       if (r.lang === "ko" || hangulRatio(text) > 0.5) { show(text, ""); setState("IDLE", "한국어로 들렸습니다 · 환자가 자기 나라 말로 말씀하게 해 주세요"); afterPlayback(); return; }
       let note = "언어를 알아내지 못했습니다 · 위에서 직접 골라 주세요";
@@ -398,6 +458,7 @@ async function pipeline(w, wav, g, tRel){
       const audio = await speech(r.ko, "ko");
       if (g !== gen) return;
       if (!audio){ setState("IDLE", note); afterPlayback(); return; }
+      tm.say = now(); $("diag").textContent = timing();
       lastAudio = audio; setState("SPEAK", note); play(audio, g);
       return;
     }
@@ -407,12 +468,13 @@ async function pipeline(w, wav, g, tRel){
     who = w;
     show("…", text);
     const out = await translate(text, s, d);
+    tm.mt = now();
     if (g !== gen) return;
     show(out, text);
     const audio = await speech(out, d);
     if (g !== gen) return;
     if (!audio){ setState("IDLE", "이 언어는 기기 음성이 없어 자막만 표시합니다"); afterPlayback(); return; }
-    $("diag").textContent += `  |  첫 음성까지 ${Math.round((now() - tRel) * 1000)} ms`;
+    tm.say = now(); $("diag").textContent = timing();
     lastAudio = audio;
     setState("SPEAK", rtFallbackNote || undefined); rtFallbackNote = "";
     play(audio, g);
@@ -629,7 +691,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v28";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v29";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
