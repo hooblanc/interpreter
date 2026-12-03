@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=39">
+<link rel="manifest" href="manifest.webmanifest?v=40">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -45,6 +45,7 @@ html.ios-app #top{height:52px;padding-top:0}
 .text{flex:1;min-height:0;padding-bottom:46px;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .sub{font-size:clamp(20px,5.6vw,26px);line-height:1.35;color:#cbd5e1;margin-top:8px}
+.sub .hintp{margin-top:12px;color:#f1f5f9}
 .talk{height:108px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;overflow:hidden;border:0;border-radius:18px;color:#fff;font:inherit;font-size:clamp(17px,4.8vw,22px);font-weight:700;line-height:28px;padding:0 8px;touch-action:none;transition:background .12s}
 .talk>span{display:block;max-width:100%;height:28px}
 .talk small{display:block;max-width:100%;height:34px;line-height:17px;font-size:13px;font-weight:500;opacity:.85}
@@ -95,7 +96,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v39</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v40</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -223,6 +224,50 @@ const LANGS = [
   ["pl","Polish","Polski","폴란드어","Przytrzymaj, aby mówić","pl-PL","유럽·미주"],
   ["ro","Romanian","Română","루마니아어","Țineți apăsat pentru a vorbi","ro-RO","유럽·미주"],
 ];
+const HINT_KO = "버튼을 누르고 있는 동안 말씀하세요";
+// 화면 가운데 안내를 환자 언어로도 (언어를 고르면 한국어 아래에 함께 표시)
+const HINT = {
+  "vi": "Vui lòng nhấn giữ nút trong khi nói",
+  "th": "กรุณากดปุ่มค้างไว้ขณะพูด",
+  "tl": "Pindutin nang matagal ang button habang nagsasalita",
+  "id": "Tekan dan tahan tombol selama berbicara",
+  "ms": "Tekan dan tahan butang semasa bercakap",
+  "km": "សូមចុចប៊ូតុងឱ្យជាប់ ពេលកំពុងនិយាយ",
+  "my": "စကားပြောနေစဉ် ခလုတ်ကို ဖိထားပါ",
+  "lo": "ກະລຸນາກົດປຸ່ມຄ້າງໄວ້ ໃນຂະນະທີ່ເວົ້າ",
+  "ne": "बोल्दा बटन थिचिराख्नुहोस्",
+  "hi": "बोलते समय बटन दबाए रखें",
+  "bn": "কথা বলার সময় বোতামটি চেপে ধরে রাখুন",
+  "ur": "بولتے وقت بٹن دبائے رکھیں",
+  "si": "කතා කරන අතරතුර බොත්තම ඔබාගෙන සිටින්න",
+  "ta": "பேசும்போது பொத்தானை அழுத்திப் பிடித்திருங்கள்",
+  "pa": "ਬੋਲਦੇ ਸਮੇਂ ਬਟਨ ਦਬਾ ਕੇ ਰੱਖੋ",
+  "uz": "Gapirayotganda tugmani bosib turing",
+  "kk": "Сөйлеген кезде түймені басып тұрыңыз",
+  "ky": "Сүйлөп жатканда баскычты басып туруңуз",
+  "tg": "Ҳангоми гап задан тугмаро пахш карда нигоҳ доред",
+  "ru": "Удерживайте кнопку, пока говорите",
+  "uk": "Утримуйте кнопку, поки говорите",
+  "mn": "Ярих үедээ товчийг дарж байгаарай",
+  "zh": "说话时请按住按钮",
+  "ja": "ボタンを押しながら話してください",
+  "ar": "اضغط مع الاستمرار على الزر أثناء التحدث",
+  "fa": "هنگام صحبت کردن، دکمه را نگه دارید",
+  "ps": "د خبرو پر مهال تڼۍ کېکاږلې وساتئ",
+  "tr": "Konuşurken düğmeyi basılı tutun",
+  "he": "החזיקו את הכפתור לחוץ בזמן הדיבור",
+  "sw": "Bonyeza na ushikilie kitufe unapozungumza",
+  "am": "በሚናገሩበት ጊዜ ቁልፉን ተጭነው ይያዙ",
+  "en": "Please hold the button while you speak",
+  "fr": "Maintenez le bouton appuyé pendant que vous parlez",
+  "es": "Mantén pulsado el botón mientras hablas",
+  "pt": "Mantenha o botão pressionado enquanto fala",
+  "de": "Halten Sie die Taste gedrückt, während Sie sprechen",
+  "it": "Tieni premuto il pulsante mentre parli",
+  "nl": "Houd de knop ingedrukt terwijl u spreekt",
+  "pl": "Przytrzymaj przycisk podczas mówienia",
+  "ro": "Țineți apăsat butonul în timp ce vorbiți"
+};
 const BYCODE = Object.fromEntries(LANGS.map(l => [l[0], l]));
 const AUTO = ["auto", "", "자동 감지", "🌐 자동", "Hold to speak · 按住说话 · Giữ để nói", "", ""];   // 환자가 먼저 말하면 언어를 알아냄
 const L = c => BYCODE[c] || AUTO;
@@ -255,7 +300,7 @@ let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); i
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let micOpenedAt = 0, micSignalAt = 0, micFixAt = -1e9, micFixes = 0, micFixCount = 0, silentRuns = 0;   // '죽은 마이크'(완전한 0만 보냄) 감지용
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
-let player = null, lastAudio = null, wakeLock = null, shown = ["", ""], turnFile = false, replayAt = 0;
+let player = null, lastAudio = null, wakeLock = null, shown = null, turnFile = false, replayAt = 0;
 
 /* ── 화면 ── */
 const STATUS = {IDLE:["대기 중","#1f2937"], PREP:["마이크 준비 중…","#dc2626"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
@@ -301,17 +346,32 @@ function updateGrid(){
 }
 $("langGrid").addEventListener("click", e => {
   const b = e.target.closest("button[data-c]"); if (!b) return;
-  wakeAudio(); selectLang(b.dataset.c);
-  setState("IDLE", `환자 언어: ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`);
+  wakeAudio(); if (!selectLang(b.dataset.c)) return;
+  setState("IDLE", `환자 언어: ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`); hintAfterSelect();
 });
 function selectLang(c){
-  if (!L(c)[0] || (!BYCODE[c] && c !== "auto") || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return; }
+  if (!L(c)[0] || (!BYCODE[c] && c !== "auto") || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return false; }
   langCode = c; if (c !== "auto") recent = [c, ...recent.filter(x => x !== c)].slice(0, 8);
   store.set("langCode", c); store.set("recent", JSON.stringify(recent)); renderLangs();
+  return true;
 }
-$("langs").addEventListener("click", e => { const b = e.target.closest("button.lang"); if (b) selectLang(b.dataset.c); });
-$("langs").addEventListener("change", e => { if (e.target.id === "langAll" && e.target.value) selectLang(e.target.value); });
-function show(main, sub){ $("main").textContent = main; $("sub").textContent = sub; }
+$("langs").addEventListener("click", e => { const b = e.target.closest("button.lang"); if (b && selectLang(b.dataset.c)) hintAfterSelect(); });
+$("langs").addEventListener("change", e => { if (e.target.id === "langAll" && e.target.value && selectLang(e.target.value)) hintAfterSelect(); });
+let hintOn = false;                                // 화면에 안내 문구가 떠 있는지
+function show(main, sub){ $("main").textContent = main; $("sub").textContent = sub; hintOn = false; }
+// 안내 문구: 한국어 + 고른 환자 언어 (줄마다 글자 방향을 따로 정해 아랍어 등도 바르게)
+function showHint(){
+  $("main").textContent = "";
+  const sub = $("sub"); sub.textContent = "";
+  const ko = document.createElement("div"); ko.textContent = HINT_KO; sub.appendChild(ko);
+  const t = langCode !== "auto" && HINT[langCode];
+  if (t) { const d = document.createElement("div"); d.className = "hintp"; d.dir = "auto"; d.lang = L(langCode)[5] || langCode; d.textContent = t; sub.appendChild(d); }
+  hintOn = true;
+}
+const snapScreen = () => hintOn ? null : [$("main").textContent, $("sub").textContent];
+const restoreScreen = v => v ? show(...v) : showHint();
+// 사용자가 언어를 고른 경우: 대기 중이면 안내를 새 언어로 (말하는 중·번역 중에는 화면 글자를 그대로 둠)
+function hintAfterSelect(){ if (langCode !== "auto" && (state === "IDLE" || state === "ERR")) showHint(); }
 
 /* ── 마이크: 계속 받아서 ring buffer에 보관, 누르는 동안만 모음 ── */
 const micLive = () => !!stream && stream.getTracks().some(t => t.readyState === "live");
@@ -396,7 +456,7 @@ async function press(w){
   if (state === "POSTROLL") finalize();
   hardStop(); gen++;                               // 번역기가 말하던 중이면 누르는 즉시 멈추고 녹음
   const g = gen;
-  if (state !== "PREP") shown = [$("main").textContent, $("sub").textContent];   // 짧은 탭이면 되돌릴 화면
+  if (state !== "PREP") shown = snapScreen();                        // 짧은 탭이면 되돌릴 화면
   who = w; pressT = now();
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
   try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
@@ -408,7 +468,7 @@ async function press(w){
     if (!ok) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
     if (!held[w]) {                                 // 마이크가 켜지기 전에 손을 뗌
       if (now() - pressT < T.MIN) shortTap();       // 짧은 탭: 멈추기(말하던 소리는 이미 멈춤) 또는 두 번 탭 = 다시 듣기
-      else { show(...shown); setState("IDLE", "마이크가 켜지기 전에 손을 떼셨어요 · 다시 눌러 주세요"); }
+      else { restoreScreen(shown); setState("IDLE", "마이크가 켜지기 전에 손을 떼셨어요 · 다시 눌러 주세요"); }
       return;
     }
   }
@@ -434,7 +494,7 @@ function release(w){
 // 짧은 탭: 화면을 되돌리고 대기로 (말하던 소리는 누를 때 이미 멈춤). 0.6초 안에 두 번 탭하면 다시 듣기
 function shortTap(){
   const t = now();
-  chunks = null; ls.cancel(); show(...shown);
+  chunks = null; ls.cancel(); restoreScreen(shown);
   if (!cfg.always) closeMic();
   if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; state = "IDLE"; replay(); }
   else { lastTap = t; setState("IDLE"); }
@@ -1318,7 +1378,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v39";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v40";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -1372,7 +1432,7 @@ document.addEventListener("visibilitychange", () => {
   else { micPrimed = false; primeMic(); }
 });
 try { navigator.storage?.persist?.(); } catch {}                    // 저장 공간을 '지우지 말아 달라'고 요청
-show("", "버튼을 누르고 있는 동안 말씀하세요");
+showHint();
 }
 </script>
 </body>
