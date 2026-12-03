@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=35">
+<link rel="manifest" href="manifest.webmanifest?v=37">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -30,8 +30,10 @@ html.ios-app #top{height:52px;padding-top:0}
 #talks{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 
 .textwrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
-#btnReplay{position:absolute;right:0;bottom:0;height:40px;padding:0 16px;border:1px solid #334155;border-radius:999px;background:#1e293b;color:#e2e8f0;font:inherit;font-size:15px;font-weight:600;display:none}
-#btnReplay.show{display:block}
+#ctl{position:absolute;right:0;bottom:0;display:flex;gap:8px}
+#ctl button{height:40px;padding:0 16px;border:1px solid #334155;border-radius:999px;background:#1e293b;color:#e2e8f0;font:inherit;font-size:15px;font-weight:600;visibility:hidden;touch-action:manipulation}
+#ctl button.show{visibility:visible}
+#ctl #btnStop{border-color:#7f1d1d;background:#3b1219;color:#fecaca}
 /* 자동 감지 상태: 환자가 자기 나라 말을 직접 눌러 고르는 화면 (말로 감지하는 것보다 빠르고 정확) */
 #langGrid{position:absolute;inset:0;overflow-y:auto;background:var(--bg);display:none;padding:4px 0 8px}
 #langGrid.show{display:block}
@@ -80,7 +82,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <main id="body">
   <div class="textwrap">
     <div class="text"><div class="main" id="main" dir="auto"></div><div class="sub" id="sub" dir="auto"></div></div>
-    <button id="btnReplay" type="button" aria-label="다시 듣기">↻ 다시 듣기</button>
+    <div id="ctl"><button id="btnStop" type="button" aria-label="중지">■ 중지</button><button id="btnReplay" type="button" aria-label="다시 듣기">↻ 다시 듣기</button></div>
     <div id="langGrid" aria-label="환자 언어 선택"></div>
   </div>
   <div id="talks">
@@ -93,7 +95,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v35</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v37</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -252,10 +254,10 @@ let langCode = "auto";   // 앱을 켤 때마다 '자동 감지'로 시작 (최�
 let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); if (Array.isArray(r)) return r.filter(c => BYCODE[c]); } catch {} return ["vi","en","zh","uz","ne"]; })();
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
-let player = null, lastAudio = null, wakeLock = null, shown = ["", ""], turnFile = false;
+let player = null, lastAudio = null, wakeLock = null, shown = ["", ""], turnFile = false, replayAt = 0;
 
 /* ── 화면 ── */
-const STATUS = {IDLE:["대기 중","#1f2937"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
+const STATUS = {IDLE:["대기 중","#1f2937"], PREP:["마이크 준비 중…","#dc2626"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
 let langLabel = "";
 function setState(s, note){
   state = s;
@@ -264,9 +266,11 @@ function setState(s, note){
   st.textContent = idle ? langLabel : (note || t + (who && s !== "IDLE" ? (who === "doctor" ? " · 의사" : " · 환자") : ""));
   st.classList.toggle("busy", !idle);
   st.style.background = idle ? "transparent" : c;
-  $("btnDoctor").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "doctor");
-  $("btnPatient").classList.toggle("rec", (s === "LISTEN" || s === "POSTROLL") && who === "patient");
+  const rec = s === "PREP" || s === "LISTEN" || s === "POSTROLL";
+  $("btnDoctor").classList.toggle("rec", rec && who === "doctor");
+  $("btnPatient").classList.toggle("rec", rec && who === "patient");
   $("btnReplay").classList.toggle("show", !!lastAudio && (s === "IDLE" || s === "SPEAK" || s === "ERR") && langCode !== "auto");
+  $("btnStop").classList.toggle("show", s === "SPEAK" || s === "WORK");
   if (typeof updateGrid === "function") updateGrid();
 }
 function renderLangs(){
@@ -290,7 +294,7 @@ function renderGrid(){
     order.map(c => `<button type="button" data-c="${c}" dir="auto">${BYCODE[c][2]}<small>${BYCODE[c][3]}</small></button>`).join("")}</div>`;
 }
 function updateGrid(){
-  const show = langCode === "auto" && !["LISTEN","POSTROLL","WORK","SPEAK"].includes(state);
+  const show = langCode === "auto" && !["PREP","LISTEN","POSTROLL","WORK","SPEAK"].includes(state);
   if (show && !$("langGrid").childElementCount) renderGrid();
   $("langGrid").classList.toggle("show", show);
 }
@@ -370,22 +374,26 @@ function toWav(parts, inRate){
 const now = () => performance.now() / 1000;
 const held = {doctor:false, patient:false};
 async function press(w){
-  if (state === "LISTEN") return;                  // interlock
+  if (state === "LISTEN" || (state === "PREP" && who !== w)) return;   // interlock (다른 버튼을 이미 누르고 있음)
   clearTimeout(reopenT); warm();                                          // 말하는 동안 서버 연결을 미리 준비
   if (state === "POSTROLL") finalize();
-  stopPlayer(); gen++;
+  hardStop(); gen++;                               // 번역기가 말하던 중이면 누르는 즉시 멈추고 녹음
+  const g = gen;
+  if (state !== "PREP") shown = [$("main").textContent, $("sub").textContent];   // 짧은 탭이면 되돌릴 화면
   who = w; pressT = now();
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
   try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
   if (stream && !micLive()) closeMic();            // 끊긴 마이크는 다시 엶
   if (!cfg.always || !stream) {
-    try { await openMic(); }
-    catch (e) {                                     // 앞서 실패한 시도를 이어받았을 수 있음 → 새로 한 번 더
-      closeMic();
-      try { await openMic(); } catch (e2) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
+    setState("PREP");                               // 마이크를 켜는 동안에도 누른 게 바로 보이게
+    const ok = await openMicSafe();
+    if (g !== gen) return;                          // 그사이 중지·다른 버튼 등 다른 동작이 있었음
+    if (!ok) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
+    if (!held[w]) {                                 // 마이크가 켜지기 전에 손을 뗌
+      if (now() - pressT < T.MIN) shortTap();       // 짧은 탭: 멈추기(말하던 소리는 이미 멈춤) 또는 두 번 탭 = 다시 듣기
+      else { show(...shown); setState("IDLE", "마이크가 켜지기 전에 손을 떼셨어요 · 다시 눌러 주세요"); }
+      return;
     }
-    if (!held[w]) { if (!cfg.always) closeMic(); return; }   // 마이크가 열리기 전에 이미 손을 뗀 경우
-    if (!stream) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
   }
   const pre = preRoll();
   chunks = [pre];
@@ -395,7 +403,6 @@ async function press(w){
   else if (liveLang && abPick()) { ls.cancel(); turnFile = true; } // 실시간 인식 비교용: 이번엔 파일 인식으로 재 봄
   else if (ls.begin(liveLang)) ls.feed(pre);                       // 누르기 직전 0.3초도 함께
   clearTimeout(maxTimer); maxTimer = setTimeout(() => release(w), T.MAX * 1000);
-  shown = [$("main").textContent, $("sub").textContent];             // 짧은 탭이면 되돌림
   setState("LISTEN"); show("", "");
   if (navigator.vibrate) navigator.vibrate(15);
 }
@@ -403,15 +410,23 @@ function release(w){
   if (state !== "LISTEN" || w !== who) return;
   clearTimeout(maxTimer);
   const t = now();
-  if (t - pressT < T.MIN){                          // 짧은 탭
-    chunks = null; ls.cancel(); show(...shown);
-    if (!cfg.always) closeMic();
-    if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; state = "IDLE"; replay(); }
-    else { lastTap = t; setState("IDLE"); }
-    return;
-  }
+  if (t - pressT < T.MIN){ shortTap(); return; }   // 짧은 탭
   relT = t; setState("POSTROLL");
   postTimer = setTimeout(finalize, T.POST * 1000);
+}
+// 짧은 탭: 화면을 되돌리고 대기로 (말하던 소리는 누를 때 이미 멈춤). 0.6초 안에 두 번 탭하면 다시 듣기
+function shortTap(){
+  const t = now();
+  chunks = null; ls.cancel(); show(...shown);
+  if (!cfg.always) closeMic();
+  if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; state = "IDLE"; replay(); }
+  else { lastTap = t; setState("IDLE"); }
+}
+// 마이크 켜기: 실패하면 한 번 더, 6초 넘게 응답이 없으면 포기
+async function openMicSafe(){
+  const once = () => Promise.race([openMic(), new Promise((_, no) => setTimeout(() => no(new Error("시간 초과")), 6000))]);
+  try { await once(); } catch { closeMic(); try { await once(); } catch { return false; } }
+  return !!stream;
 }
 function finalize(){
   if (state !== "POSTROLL") return;
@@ -969,7 +984,7 @@ let rtFallbackNote = "";
 /* ── GPT 음성: Realtime API(WebRTC)에 연결해 두고, 번역문을 그대로 읽게 함 ── */
 const rt = {
   pc: null, dc: null, el: null, ready: null, onDone: null, timer: 0, speaking: false,
-  failedAt: 0,
+  failedAt: 0, sent: 0, got: 0, mine: 0, ctl: 0, stoppedAt: 0, unmuteT: 0, sayAt: 0,
   connect(){
     if (this.ready) return this.ready;
     if (this.failedAt && performance.now() - this.failedAt < 60000) return Promise.reject(new Error("최근 연결 실패"));
@@ -994,7 +1009,7 @@ const rt = {
       if (!r.ok) { let m = r.status + ""; try { m += " " + (await r.json()).error.message; } catch {} throw new Error(m); }
       await pc.setRemoteDescription({type: "answer", sdp: await r.text()});
       try { await opened; } finally { clearTimeout(openT); }
-      this.pc = pc; this.dc = dc; this.failedAt = 0;
+      this.pc = pc; this.dc = dc; this.failedAt = 0; this.got = this.sent;   // 새 연결: 요청·응답 번호를 다시 맞춤
     })();
     this.ready.catch(() => { this.failedAt = performance.now(); try { if (pcTry && pcTry !== this.pc) pcTry.close(); } catch {} this.reset(); });
     return this.ready;
@@ -1024,35 +1039,69 @@ const rt = {
   say(text, lang, onDone, onSound){
     this.stop(); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
     this.curResp = null; this.started = false;
-    if (this.el) { this.el.muted = false; this.el.play().catch(() => {}); }
-    this.dc.send(JSON.stringify({type: "response.create", response: {
+    this.mine = ++this.sent; this.sayAt = performance.now();   // 이번 요청 번호 (서버 응답과 순서대로 짝지음)
+    if (this.el) {
+      clearTimeout(this.unmuteT);
+      // 방금 멈춘 경우: 그 음성의 남은 조각이 섞여 나오지 않게, 새 음성이 실제로 시작될 때 소리를 켬 (최대 1.5초)
+      if (this.el.muted && performance.now() - this.stoppedAt < 1500) this.unmuteT = setTimeout(() => this.unmute(), 1500);
+      else this.el.muted = false;
+      this.el.play().catch(() => {});
+    }
+    this.dc.send(JSON.stringify({type: "response.create", event_id: "say_" + this.mine, response: {
       conversation: "none", output_modalities: ["audio"], input: [],
       instructions: `Say exactly the following, in ${NAME[lang] || lang}, word for word:\n${text}`}}));
     clearTimeout(this.timer); this.timer = setTimeout(() => this.finish("시간 초과"), 60000);   // 안전장치
   },
   event(ev){
+    if (ev.type === "response.created") {            // 보낸 순서대로 짝지음: 지금 문장의 응답만 '현재'로, 멈춘 요청의 응답은 생성 중단
+      const n = ++this.got, id = ev.response?.id || null;
+      if (n === this.mine && this.speaking) this.curResp = id;
+      else if (id) this.cancelResp(id);
+      return;
+    }
+    if (ev.type === "error") {
+      const eid = String(ev.error?.event_id || "");
+      if (/^(cancel|clear)_/.test(eid)) return;      // 멈출 때 보낸 취소 요청의 오류(이미 끝난 응답 등)는 무시
+      if (eid.startsWith("say_")) {                  // 말하기 요청이 거부됨 → 응답 번호를 맞추고, 지금 문장일 때만 오류 처리
+        const n = +eid.slice(4); if (n > this.got) this.got = n;
+        if (n !== this.mine) return;
+      }
+      if (!this.speaking) return;
+      rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish("오류");
+      return;
+    }
     if (!this.speaking) return;
-    if (ev.type === "response.created") { this.curResp = ev.response?.id || null; return; }
     const rid = ev.response_id || ev.response?.id;
-    if (rid && this.curResp && rid !== this.curResp) return;   // 앞 문장의 늦은 신호는 무시
-    if (ev.type === "output_audio_buffer.started") { this.started = true; this.sounded(); return; }
+    if (rid && rid !== this.curResp) return;         // 지금 문장이 아닌 신호(멈춘 문장·앞 문장)는 모두 무시
+    if (ev.type === "output_audio_buffer.started") { this.started = true; this.unmute(); this.sounded(); return; }
     if (ev.type === "output_audio_buffer.stopped" || ev.type === "output_audio_buffer.cleared") {
-      if (this.started || (rid && rid === this.curResp)) this.finish("server");   // 이번 문장의 '끝'만 인정
+      if (rid || this.started) this.finish("server");
       return;
     }
     if (ev.type === "response.done") {
       if (ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish("응답 " + ev.response.status);
       else this.genDone = performance.now();             // 말소리 생성 완료 (재생은 아직 계속될 수 있음)
     }
-    if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish("오류"); }
   },
   sounded(){ const f = this.onSound; this.onSound = null; f && f(); },   // 소리가 실제로 나오기 시작함 (한 번만)
+  unmute(){ clearTimeout(this.unmuteT); if (this.el) this.el.muted = false; },
+  cancelResp(id){ try { this.dc?.send(JSON.stringify({type: "response.cancel", event_id: "cancel_" + (++this.ctl), response_id: id})); } catch {} },
   finish(why){ clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || ""; const f = this.onDone; this.onDone = null; f && f(); },
   stop(){
     if (!this.speaking) return;
-    this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer);
+    this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer); clearTimeout(this.unmuteT);
     if (this.el) this.el.muted = true;                                   // 즉시 소리 끊기
-    try { this.dc?.send(JSON.stringify({type: "response.cancel"})); this.dc?.send(JSON.stringify({type: "output_audio_buffer.clear"})); } catch {}
+    this.stoppedAt = performance.now();
+    if (this.curResp && !this.genDone) this.cancelResp(this.curResp);   // 아직 만드는 중이면 생성 중단 (이 응답을 지정해야 멈춤)
+    try { this.dc?.send(JSON.stringify({type: "output_audio_buffer.clear", event_id: "clear_" + (++this.ctl)})); } catch {}   // 이미 만든 소리도 버림
+    this.curResp = null;
+  },
+  // 버튼(다시 듣기·말하기·중지)용: 앱이 '말하는 중'으로 알고 있지 않아도, 최근에 말한 소리가 남아 있을 수 있으면 무조건 끊음
+  halt(){
+    if (this.speaking) { this.stop(); return; }
+    if (!this.el || !this.dc || this.dc.readyState !== "open" || performance.now() - this.sayAt > 30000) return;
+    clearTimeout(this.unmuteT); this.el.muted = true; this.stoppedAt = performance.now();
+    try { this.dc.send(JSON.stringify({type: "output_audio_buffer.clear", event_id: "clear_" + (++this.ctl)})); } catch {}
   },
 };
 function toPlayback(){
@@ -1070,7 +1119,7 @@ function afterPlayback(){
     openMic().catch(() => {});
   }, 700);
 }
-let utter = null, pollT = 0, guardT = 0, reopenT = 0, endWhy = "";   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
+let utter = null, pollT = 0, guardT = 0, reopenT = 0, endWhy = "", lastCancel = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
 function play(a, g, then, onSound){
   stopPlayer(); toPlayback();
   let sounded = false; const sound = () => { if (!sounded) { sounded = true; try { onSound && onSound(); } catch {} } };
@@ -1093,9 +1142,11 @@ function play(a, g, then, onSound){
   } else if (a.kind === "device"){
     const u = utter = new SpeechSynthesisUtterance(a.text);
     u.voice = deviceVoice(a.lang); u.lang = u.voice?.lang || BCP[a.lang] || a.lang; u.rate = 0.95;
-    const n = {stop(){ speechSynthesis.cancel(); }};
+    const n = {stop(){ speechSynthesis.cancel(); lastCancel = performance.now(); }};
     u.onstart = sound; u.onend = u.onerror = done(n);
-    player = n; speechSynthesis.speak(u); guard(n);
+    player = n; guard(n);
+    const wait = Math.max(0, 250 - (performance.now() - lastCancel));
+    if (wait) setTimeout(() => { if (player === n) speechSynthesis.speak(u); }, wait); else speechSynthesis.speak(u);
     // iPhone에서 onend가 안 오는 경우 대비: 실제로 말하고 있는지 주기적으로 확인
     let started = false, idle = 0; const t0 = performance.now();
     clearInterval(pollT);
@@ -1111,6 +1162,13 @@ function play(a, g, then, onSound){
   }
 }
 function stopPlayer(){ clearInterval(pollT); clearTimeout(guardT); if (player){ const p = player; player = null; try { p.stop(); } catch {} } }
+// 버튼으로 멈출 때: 지금 나오는 소리를 종류와 상태에 상관없이 즉시 끊음
+function hardStop(){
+  const wasSpeaking = rt.speaking;
+  stopPlayer(); if (!wasSpeaking) rt.halt();        // 말하던 중이면 stopPlayer가 이미 끊음 (중복 요청 방지)
+  try { if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) { speechSynthesis.cancel(); lastCancel = performance.now(); } } catch {}
+  try { if (!audioEl.paused) audioEl.pause(); } catch {}
+}
 
 /* ── 버튼: 누르고 있는 동안만 ── */
 for (const [id, w] of [["btnDoctor","doctor"], ["btnPatient","patient"]]){
@@ -1125,7 +1183,9 @@ for (const [id, w] of [["btnDoctor","doctor"], ["btnPatient","patient"]]){
 }
 async function replay(){
   if (!lastAudio || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) return;
-  stopPlayer(); const g = ++gen;
+  if (performance.now() - replayAt < 400) return;   // 손가락이 두 번 닿은 경우
+  replayAt = performance.now();
+  clearTimeout(reopenT); hardStop(); const g = ++gen;    // 말하던 것은 즉시 멈추고 처음부터
   show(lastAudio.text, lastAudio.sub || "");
   setState("SPEAK", "다시 듣기");
   try {
@@ -1135,7 +1195,15 @@ async function replay(){
     play(a, g);
   } catch { if (g === gen) setState("IDLE", "다시 듣기 실패 · 인터넷 연결을 확인하세요"); }
 }
-$("btnReplay").onclick = () => { wakeAudio(); replay(); };
+$("btnReplay").onclick = () => { wakeAudio(true); replay(); };
+// 중지: 말하던 소리를 즉시 멈추고, 진행 중이던 인식·번역도 취소
+function stopAll(){
+  if (!(state === "SPEAK" || state === "WORK")) return;
+  hardStop(); gen++;
+  if ($("main").textContent === "…") $("main").textContent = "";
+  setState("IDLE"); afterPlayback();
+}
+$("btnStop").onclick = stopAll;
 $("btnSettings").onclick = () => { fillSheet(); $("err").textContent = ""; $("sheet").classList.add("show"); };
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.key) $("sheet").classList.remove("show"); });   // 바깥을 누르면 닫기
 
@@ -1161,17 +1229,19 @@ $("btnStart").onclick = async () => {
   }
 };
 let audioReady = false;
-function wakeAudio(){                                               // 화면 터치 안에서 호출. 처음 한 번만 실제로 준비
+function wakeAudio(forPlay){                                        // 화면 터치 안에서 호출. 처음 한 번만 실제로 준비 (forPlay: 곧 소리를 낼 터치)
   try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch {}
-  if (cfg.always && stream && !micLive()) closeMic();               // 끊긴 마이크만 정리
-  if (cfg.always && !stream) openMic().catch(() => {});
+  // 꺼진 마이크 다시 켜기는 대기 중일 때만: 재생 중에 켜면 iPhone이 말소리를 끊음 (재생 중에는 일부러 꺼 둠)
+  const idle = !forPlay && (state === "IDLE" || state === "ERR") && !player && !rt.speaking;   // 다시 듣기는 마이크를 건드리지 않음
+  if (cfg.always && stream && !micLive() && idle) closeMic();       // 끊긴 마이크만 정리
+  if (cfg.always && !stream && idle) openMic().catch(() => {});
   if (audioReady) return;
   audioReady = true;
   unlockAudio();
   if (/realtime/.test(cfg.tts)) { rt.reset(); rt.failedAt = 0; rt.connect().catch(e => { $("diag").textContent = "GPT 음성 연결 실패: " + e.message.slice(0, 80); }); }
   navigator.wakeLock?.request("screen").then(l => { wakeLock = l; }).catch(() => {});
 }
-document.addEventListener("pointerdown", () => { if (cfg.key && !$("sheet").classList.contains("show")) wakeAudio(); }, true);
+document.addEventListener("pointerdown", e => { if (cfg.key && !$("sheet").classList.contains("show")) wakeAudio(!!e.target?.closest?.("#ctl")); }, true);   // 중지·다시 듣기 탭은 마이크를 건드리지 않음
 function unlockAudio(){                                             // 반드시 버튼 터치 안에서 호출
   rt.el = rt.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
   rt.el.play().catch(() => {});
@@ -1220,7 +1290,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v35";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v37";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
