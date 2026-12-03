@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=32">
+<link rel="manifest" href="manifest.webmanifest?v=33">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -93,13 +93,14 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v32</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v33</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
     <label for="mMt">번역 모델</label><input type="text" id="mMt">
     <label for="mTts">음성 출력 (GPT 음성: gpt-realtime-2.1-mini · device = 휴대폰 내장 음성)</label><input type="text" id="mTts">
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 대기 중에도 켜 두기 (버튼 반응이 빨라지고 첫마디가 잘리지 않음 · 번역 소리가 작거나 안 나면 끄세요)</label></div>
+    <div class="row"><input type="checkbox" id="live"><label for="live" style="margin:0">실시간 인식 (말하는 동안 미리 인식해서 더 빠름 · 인식이 이상하면 끄세요)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
     <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5">최근 처리: 아직 없음</div>
     <div class="err" id="err"></div>
@@ -237,7 +238,7 @@ const store = {
   set(k, v){ try { localStorage.setItem("ptt." + k, v); } catch {} },
 };
 
-let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1"};
+let cfg = {key: store.get("key",""), stt: store.get("stt",DEF.stt), mt: store.get("mt",DEF.mt), tts: store.get("tts",DEF.tts), always: store.get("always","1") === "1", live: store.get("live","1") === "1"};
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 if (!IOS) document.head.append(Object.assign(document.createElement("meta"), {name: "theme-color", content: "#0f172a"}));   // 갤럭시 Chrome 상단 막대 색
 if (IOS && store.get("iosfix", "") !== "1") { store.set("iosfix", "1"); }
@@ -251,7 +252,7 @@ let langCode = "auto";   // 앱을 켤 때마다 '자동 감지'로 시작 (최�
 let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); if (Array.isArray(r)) return r.filter(c => BYCODE[c]); } catch {} return ["vi","en","zh","uz","ne"]; })();
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
-let player = null, lastAudio = null, wakeLock = null;
+let player = null, lastAudio = null, wakeLock = null, shown = ["", ""];
 
 /* ── 화면 ── */
 const STATUS = {IDLE:["대기 중","#1f2937"], LISTEN:["듣는 중…","#dc2626"], POSTROLL:["듣는 중…","#dc2626"], WORK:["번역 중…","#b45309"], SPEAK:["말하는 중","#15803d"], ERR:["오류","#6b21a8"]};
@@ -331,7 +332,7 @@ function setupMic(){
   ring = new Float32Array(Math.round(ctx.sampleRate * T.PRE)); ringPos = 0;
   proc.onaudioprocess = e => {
     const d = e.inputBuffer.getChannelData(0);
-    if (chunks) chunks.push(new Float32Array(d));
+    if (chunks) { chunks.push(new Float32Array(d)); ls.feed(d); }
     for (let i = 0; i < d.length; i++){ ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
   };
   src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
@@ -386,8 +387,13 @@ async function press(w){
     if (!held[w]) { if (!cfg.always) closeMic(); return; }   // 마이크가 열리기 전에 이미 손을 뗀 경우
     if (!stream) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
   }
-  chunks = [preRoll()];
+  const pre = preRoll();
+  chunks = [pre];
+  const liveLang = w === "doctor" ? "ko" : (langCode === "auto" ? "" : langCode);
+  if (langCode === "auto" && w === "doctor") ls.cancel();          // 아직 환자 언어를 모름 → 보내지 않음
+  else if (ls.begin(liveLang)) ls.feed(pre);                       // 누르기 직전 0.3초도 함께
   clearTimeout(maxTimer); maxTimer = setTimeout(() => release(w), T.MAX * 1000);
+  shown = [$("main").textContent, $("sub").textContent];             // 짧은 탭이면 되돌림
   setState("LISTEN"); show("", "");
   if (navigator.vibrate) navigator.vibrate(15);
 }
@@ -396,7 +402,7 @@ function release(w){
   clearTimeout(maxTimer);
   const t = now();
   if (t - pressT < T.MIN){                          // 짧은 탭
-    chunks = null;
+    chunks = null; ls.cancel(); show(...shown);
     if (!cfg.always) closeMic();
     if (t - lastTap < T.TAP2 && lastAudio){ lastTap = 0; state = "IDLE"; replay(); }
     else { lastTap = t; setState("IDLE"); }
@@ -411,7 +417,226 @@ function finalize(){
   const parts = chunks || []; chunks = null;
   closeMic();                                                       // 녹음이 끝나면 마이크를 닫아 재생을 방해하지 않게
   setState("WORK");
-  pipeline(who, toWav(parts, ctx.sampleRate), gen, relT);
+  const wav = toWav(parts, ctx.sampleRate);
+  const liveP = (wav.sec < 0.3 || wav.db < -70) ? (ls.cancel(), null) : ls.end();
+  pipeline(who, wav, gen, relT, liveP);
+}
+
+/* ── 실시간 인식: 버튼을 누르는 동안 음성을 바로 서버로 보내 두고, 손을 떼면 결과만 받음 ──
+   - 연결: 임시 키(client secret)를 받아 WebSocket으로 접속
+   - 실패·지연·자동 감지(첫마디)일 때는 기존 방식(녹음 파일 업로드)으로 자동 전환 */
+const LIVE_MODEL = "gpt-live-transcribe";
+const LIVE_PROMPT = "Conversation between a dermatologist and a patient in a Korean dermatology clinic.";
+const LIVE_WAIT = 1000;      // 손을 뗀 뒤 이 시간(ms) 안에 결과가 없으면 파일 인식도 함께 시작해 먼저 끝난 쪽을 씀
+class Resampler {            // 마이크 샘플레이트 → 24 kHz 16-bit
+  constructor(inRate){ this.r = inRate / 24000; this.buf = new Float32Array(0); this.pos = 0; }
+  push(f){
+    const all = new Float32Array(this.buf.length + f.length); all.set(this.buf); all.set(f, this.buf.length);
+    const out = []; let pos = this.pos;
+    while (pos + this.r <= all.length) {
+      const a = Math.floor(pos), b = Math.max(a + 1, Math.floor(pos + this.r));
+      let sum = 0; for (let j = a; j < b; j++) sum += all[j];
+      out.push(Math.max(-1, Math.min(1, sum / (b - a)))); pos += this.r;
+    }
+    const keep = Math.floor(pos); this.buf = all.slice(keep); this.pos = pos - keep;
+    const pcm = new Int16Array(out.length); for (let i = 0; i < out.length; i++) pcm[i] = Math.round(out[i] * 32767);
+    return pcm;
+  }
+}
+function b64(i16){
+  const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength); let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const ls = {
+  ws: null, ready: false, connecting: false, epoch: 0, fails: 0, pausedUntil: 0, pauses: 0, slow: 0, openedAt: 0,
+  turn: null, waitCommit: [], byItem: {}, early: {}, cfgKey: "", drop: new Set(), seq: 0, retryT: 0, lastErr: "",
+  usable(){ return cfg.live !== false && !!cfg.key && performance.now() >= this.pausedUntil; },
+  pause(min){ this.pausedUntil = performance.now() + min * 60000; },
+  whyNot(){                                         // 실시간을 못 쓴 이유 (설정 화면 '최근 처리'에 표시)
+    if (cfg.live === false) return "";
+    const r = this.lastErr ? ": " + this.lastErr : "";
+    if (performance.now() < this.pausedUntil) return "실시간 잠시 쉼" + r;
+    return this.ready ? "" : "실시간 연결 안 됨" + r;
+  },
+  async connect(){
+    if (!this.usable() || this.ws || this.connecting || document.visibilityState === "hidden") return;
+    this.connecting = true; clearTimeout(this.retryT);
+    const ep = this.epoch, ac = new AbortController(), tt = setTimeout(() => ac.abort(), 10000);   // 응답이 없으면 10초 뒤 포기
+    let ws = null;
+    try {
+      const r = await api("realtime/client_secrets", {session: {type: "transcription", audio: {input: {transcription: {model: LIVE_MODEL}}}}}, true, ac.signal);
+      const ek = (await r.json()).value;
+      clearTimeout(tt);
+      if (ep !== this.epoch) throw new Error("취소됨");
+      if (!ek) throw new Error("임시 키 없음");
+      ws = new WebSocket("wss://api.openai.com/v1/realtime?intent=transcription", ["realtime", "openai-insecure-api-key." + ek]);
+      await new Promise((ok, no) => {
+        const t = setTimeout(() => no(new Error("접속 시간 초과")), 8000);
+        ws.onopen = () => { clearTimeout(t); ok(); };
+        ws.onerror = () => { clearTimeout(t); no(new Error("접속 실패")); };
+        ws.onclose = e => { clearTimeout(t); no(new Error("접속 끊김 " + (e.code || "") + " " + (e.reason || ""))); };
+      });
+      if (ep !== this.epoch) throw new Error("취소됨");
+      ws.onmessage = e => { try { this.event(JSON.parse(e.data)); } catch {} };
+      ws.onerror = null;
+      ws.onclose = e => { if (this.ws === ws) this.dropped(e); };
+      this.ws = ws; this.ready = true; this.cfgKey = ""; this.openedAt = performance.now();
+    } catch (e) {
+      clearTimeout(tt);
+      try { if (ws) { ws.onclose = null; ws.close(); } } catch {}
+      if (ep !== this.epoch) { this.schedule(1000); return; }   // 그사이 설정 저장·화면 내려감 → 새 설정으로 다시
+      this.lastErr = (e.name === "AbortError" ? "연결 응답 없음" : String(e.message || "")).slice(0, 80);
+      this.failed();
+    } finally { this.connecting = false; }
+  },
+  failed(){                                         // 잠시 뒤 다시 연결, 계속 실패하면 점점 길게 쉼(5→10→20…최대 60분)
+    if (++this.fails >= 3) { this.fails = 0; this.pause(Math.min(60, 5 * 2 ** this.pauses++)); }
+    this.schedule(performance.now() >= this.pausedUntil ? 8000 : this.pausedUntil - performance.now() + 500);
+  },
+  schedule(ms){ clearTimeout(this.retryT); this.retryT = setTimeout(() => this.connect(), Math.max(1000, ms)); },
+  dropped(e){                                       // 서버가 연결을 끊음
+    const lived = performance.now() - this.openedAt;
+    if (e && (e.reason || e.code > 1001)) this.lastErr = ("연결 끊김 " + (e.code || "") + " " + (e.reason || "")).trim().slice(0, 80);
+    this.shut();
+    if (document.visibilityState !== "visible") return;
+    if (lived < 20000) this.failed();               // 열리자마자 끊김 → 실패로 셈 (재접속 폭주 방지)
+    else { this.fails = 0; this.schedule(1500); }   // 오래 쓰다가 끊김(세션 시간 만료 등) → 바로 다시
+  },
+  shut(){                                           // 연결 정리 → 결과를 기다리던 차례는 파일 방식으로
+    const ws = this.ws; this.ws = null; this.ready = false;
+    try { if (ws) { ws.onclose = null; ws.close(); } } catch {}
+    for (const t of [...this.waitCommit, ...Object.values(this.byItem)]) t.resolve(null);
+    if (this.turn) this.turn.resolve(null);
+    this.waitCommit = []; this.byItem = {}; this.early = {}; this.turn = null;
+  },
+  close(){ this.epoch++; clearTimeout(this.retryT); this.shut(); },
+  good(){ this.slow = 0; this.pauses = 0; },
+  late(){                                           // 늦거나 실패 3번 연속 → 한동안 파일 인식만 (10→20…최대 60분)
+    if (++this.slow < 3) return;
+    this.slow = 0; this.lastErr = "응답이 늦어 파일 인식으로 전환";
+    this.pause(Math.min(60, 10 * 2 ** this.pauses++)); this.schedule(this.pausedUntil - performance.now() + 500);
+  },
+  send(o){ try { if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify(o)); return true; } } catch {} return false; },
+  configure(lang){
+    const key = lang + "|" + [...this.drop].join();
+    if (key === this.cfgKey) return;
+    this.cfgKey = key;
+    // delay: 높을수록 정확(단어 오류↓). 화면에 중간 글자를 안 띄우므로 정확도 쪽(medium)으로
+    const want = {languages: [lang], prompt: LIVE_PROMPT, delay: "medium"};
+    if (lang === "ko") want.keywords = GLOSSARY.split(", ");
+    const tr = {model: LIVE_MODEL};
+    for (const k in want) if (!this.drop.has(k)) tr[k] = want[k];
+    this.send({event_id: "cfg_" + (++this.seq), type: "session.update",
+      session: {type: "transcription", audio: {input: {format: {type: "audio/pcm", rate: 24000}, transcription: tr, turn_detection: null}}}});
+  },
+  begin(lang){                                      // 버튼을 누름: 이번 차례 시작
+    this.cancel();
+    if (!lang || !this.ready || !this.usable() || !this.ws || this.ws.readyState !== 1 || !(ctx?.sampleRate >= 8000)) { this.connect(); return null; }
+    this.configure(lang);
+    this.send({type: "input_audio_buffer.clear"});
+    const t = {rs: new Resampler(ctx.sampleRate), sent: 0, pend: [], pendN: 0, settled: false, timer: 0};
+    t.done = new Promise(res => { t.resolve = v => { if (t.settled) return; t.settled = true; clearTimeout(t.timer); res(v); }; });
+    this.turn = t;
+    return t;
+  },
+  feed(f32, flush){                                 // 마이크 소리를 0.1초씩 모아 바로 보냄
+    const t = this.turn; if (!t) return;
+    if (f32 && f32.length) { const pcm = t.rs.push(f32); if (pcm.length) { t.pend.push(pcm); t.pendN += pcm.length; } }
+    if (!t.pendN || (!flush && t.pendN < 2400)) return;
+    const all = new Int16Array(t.pendN); let o = 0; for (const p of t.pend) { all.set(p, o); o += p.length; }
+    t.pend = []; t.pendN = 0;
+    if (this.send({type: "input_audio_buffer.append", audio: b64(all)})) t.sent += all.length;
+  },
+  end(){                                            // 손을 뗌: 확정 요청 → 결과 Promise (실패면 null)
+    const t = this.turn; if (!t) return null;
+    this.feed(null, true); this.turn = null;
+    if (this.waitCommit.length) {                   // 앞 차례의 확정 응답이 아직 없음 → 연결이 이상함: 다시 연결하고 이번엔 파일로
+      this.lastErr = "확정 응답 없음 → 다시 연결"; t.resolve(null); this.shut(); this.schedule(1000); return null;
+    }
+    t.cid = "commit_" + (++this.seq);
+    if (t.sent < 4800 || !this.send({event_id: t.cid, type: "input_audio_buffer.commit"})) {   // 0.2초 미만이거나 끊김
+      this.send({type: "input_audio_buffer.clear"}); t.resolve(null); return null;
+    }
+    this.waitCommit.push(t);
+    t.timer = setTimeout(() => {                    // 안전장치 (보통은 1초 뒤 파일 인식이 대신함)
+      if (this.waitCommit.includes(t)) { this.lastErr = "확정 응답 없음"; this.shut(); this.schedule(1000); }
+      t.resolve(null);
+    }, 8000);
+    return t.done;
+  },
+  cancel(){                                         // 짧은 탭·끼어들기 등으로 이번 차례 취소
+    const t = this.turn; this.turn = null;
+    if (t) { t.resolve(null); this.send({type: "input_audio_buffer.clear"}); }
+  },
+  event(ev){
+    const type = ev.type || "";
+    if (type === "input_audio_buffer.committed") {
+      const t = this.waitCommit.shift();
+      if (!t || !ev.item_id) return;
+      if (ev.item_id in this.early) { const v = this.early[ev.item_id]; delete this.early[ev.item_id]; t.resolve(v); }
+      else this.byItem[ev.item_id] = t;
+      return;
+    }
+    if (type === "conversation.item.input_audio_transcription.completed" || type === "conversation.item.input_audio_transcription.failed") {
+      const v = type.endsWith(".completed") ? String(ev.transcript || "").trim() : null;
+      if (v === null) this.lastErr = ("인식 실패 " + (ev.error?.message || "")).trim().slice(0, 80);
+      const t = this.byItem[ev.item_id];
+      if (t) { delete this.byItem[ev.item_id]; t.resolve(v); }
+      else if (ev.item_id) this.early[ev.item_id] = v;   // 확정 알림보다 먼저 온 경우
+      return;
+    }
+    if (type === "error") {
+      const id = String(ev.error?.event_id || "");
+      this.lastErr = String(ev.error?.message || ev.error?.code || "오류").slice(0, 80);
+      if (id.startsWith("cfg_")) {                  // 설정 일부를 거부 → 그 항목만 빼고 다음부터 다시
+        const m = (String(ev.error?.message || "") + " " + String(ev.error?.param || "")).toLowerCase();
+        const hit = ["delay", "keywords", "prompt", "languages"].filter(k => m.includes(k.replace(/s$/, "")));
+        (hit.length ? hit : this.drop.has("delay") ? ["languages"] : ["delay", "prompt", "keywords"]).forEach(k => this.drop.add(k));
+        this.cfgKey = "";
+      }
+      const i = this.waitCommit.findIndex(t => t.cid === id);
+      if (i >= 0) this.waitCommit.splice(i, 1)[0].resolve(null);   // 확정이 거부된 차례는 파일 방식으로
+    }
+  },
+};
+// 녹음 파일을 올려서 인식 (기존 방식)
+async function fileSTT(wav, lang){
+  const t0 = now(); const up = await uploadFile(wav);
+  const info = {file: `${up.name.endsWith("ogg") ? "압축" : "WAV"} ${Math.max(1, Math.round(up.blob.size / 1024))}KB`, enc: (now() - t0).toFixed(1)};
+  let r;
+  try { r = await transcribe(up, lang); }
+  catch (e) {                                       // 압축 파일을 서버가 못 읽으면 WAV로 한 번 더
+    if (up.name === "speech.wav" || !/^400/.test(e.message || "")) throw e;
+    store.set("oggBad", "1"); info.retry = "압축 거부 → WAV 재전송";
+    r = await transcribe({blob: wav.blob, name: "speech.wav"}, lang);
+  }
+  return {text: r.text, lang: r.lang, info};
+}
+// 인식: 실시간 결과를 먼저 기다리고, 늦거나 실패하면 녹음 파일로 (둘 다 돌 때는 먼저 끝난 쪽). 화면이 바뀌었으면 null
+async function recognize(wav, lang, liveP, g){
+  if (!liveP) {
+    const v = await fileSTT(wav, lang);
+    if (lang) v.info.why = ls.whyNot();
+    return v;
+  }
+  const t = await Promise.race([liveP, new Promise(r => setTimeout(r, LIVE_WAIT))]);
+  if (g !== gen) return null;
+  if (t) { ls.good(); return {text: t, lang: "", info: {file: "실시간 인식"}}; }
+  ls.late();
+  if (t !== undefined) {                            // 실시간 실패 → 파일
+    const v = await fileSTT(wav, lang);
+    v.info.file = "실시간 실패 → " + v.info.file; v.info.why = ls.lastErr && "실시간 오류: " + ls.lastErr;
+    return v;
+  }
+  const fileP = fileSTT(wav, lang);                 // 실시간이 늦음 → 파일 인식도 시작해서 먼저 끝난 쪽
+  return new Promise((resolve, reject) => {
+    let left = 2, err = null, empty = null;
+    const fin = () => { if (--left === 0) err ? reject(err) : resolve(empty || {text: "", lang: "", info: {file: "실시간 늦음"}}); };
+    liveP.then(x => { if (x) resolve({text: x, lang: "", info: {file: "실시간 인식 (늦음)"}}); else fin(); });
+    fileP.then(v => { if (v.text) { v.info.file = "실시간 늦음 → " + v.info.file; resolve(v); } else { empty = v; fin(); } },
+               e => { err = e; fin(); });
+  });
 }
 
 /* ── OpenAI ── */
@@ -421,16 +646,28 @@ function warm(force){
   warmAt = performance.now();
   fetch("https://api.openai.com/v1/models?limit=1", {headers: {Authorization: "Bearer " + cfg.key}}).catch(() => {});
 }
-async function api(path, body, json = true){
+// 번역 요청: Fast 모드(같은 모델, 더 빠른 처리)로 보냄. 거부되면 일반 처리로 다시 보내고 이후로는 일반만
+async function chat(body){
+  if (store.get("fastBad", "") !== "1") body.service_tier = "fast";
+  try { return await api("chat/completions", body); }
+  catch (e) {
+    const m = e.message || "";
+    if (!body.service_tier || !(/^4(00|03|04|22)/.test(m) || (/^429/.test(m) && /tier|fast|priority/i.test(m)))) throw e;
+    delete body.service_tier;
+    const r = await api("chat/completions", body);  // 일반 처리로 다시 (이것도 실패하면 그 오류를 보여 줌)
+    if (!/^429/.test(m)) store.set("fastBad", "1");  // 일반은 되고 Fast만 거부됨 → 이후로는 일반만
+    return r;
+  }
+}
+async function api(path, body, json = true, signal){
   const r = await fetch("https://api.openai.com/v1/" + path, {
-    method:"POST",
+    method:"POST", signal,
     headers: Object.assign({Authorization: "Bearer " + cfg.key}, json ? {"Content-Type":"application/json"} : {}),
     body: json ? JSON.stringify(body) : body,
   });
   if (!r.ok){ let m = r.status + ""; try { m += " " + (await r.json()).error.message; } catch {} throw new Error(m); }
   return r;
 }
-let sttLang = "";
 const NAME2CODE = {thai:"th", vietnamese:"vi", english:"en", chinese:"zh", mandarin:"zh", japanese:"ja", tagalog:"tl", filipino:"tl", indonesian:"id", malay:"ms", khmer:"km", burmese:"my", lao:"lo", nepali:"ne", hindi:"hi", bengali:"bn", urdu:"ur", sinhala:"si", tamil:"ta", punjabi:"pa", uzbek:"uz", kazakh:"kk", kyrgyz:"ky", tajik:"tg", russian:"ru", ukrainian:"uk", mongolian:"mn", arabic:"ar", persian:"fa", pashto:"ps", turkish:"tr", hebrew:"he", swahili:"sw", amharic:"am", french:"fr", spanish:"es", portuguese:"pt", german:"de", italian:"it", dutch:"nl", polish:"pl", romanian:"ro", korean:"ko"};
 const ISO3 = {tha:"th", vie:"vi", eng:"en", zho:"zh", cmn:"zh", chi:"zh", jpn:"ja", tgl:"tl", fil:"tl", ind:"id", msa:"ms", zsm:"ms", khm:"km", mya:"my", bur:"my", lao:"lo", nep:"ne", npi:"ne", hin:"hi", ben:"bn", urd:"ur", sin:"si", tam:"ta", pan:"pa", uzb:"uz", uzn:"uz", kaz:"kk", kir:"ky", tgk:"tg", rus:"ru", ukr:"uk", mon:"mn", khk:"mn", ara:"ar", fas:"fa", per:"fa", pus:"ps", tur:"tr", heb:"he", swa:"sw", amh:"am", fra:"fr", fre:"fr", spa:"es", por:"pt", deu:"de", ger:"de", ita:"it", nld:"nl", dut:"nl", pol:"pl", ron:"ro", rum:"ro", kor:"ko"};
 const normLang = c => { c = String(c || "").toLowerCase().trim(); if (NAME2CODE[c]) return NAME2CODE[c]; const b = c.split(/[-_]/)[0]; return ISO3[b] || b.slice(0, 3); };
@@ -449,15 +686,13 @@ async function transcribe(up, lang){
     return f; };
   const run = async hints => {
     const j = await (await api("audio/transcriptions", make(hints), false)).json();
-    sttLang = String(j.languages?.[0]?.code || j.language || "").toLowerCase();   // 음성으로 판단한 언어
-    return (j.text || "").trim();
+    return {text: (j.text || "").trim(), lang: String(j.languages?.[0]?.code || j.language || "").toLowerCase()};   // lang: 음성으로 판단한 언어
   };
-  sttLang = "";
   if (!lang) return run(false);                   // 자동 감지: 언어 힌트 없이
-  let t;
-  try { t = await run(true); } catch (e) { if (!/^400/.test(e.message)) throw e; t = ""; }   // 힌트 형식이 거부되면 힌트 없이
-  if (!t) t = await run(false);
-  return t;
+  let r;
+  try { r = await run(true); } catch (e) { if (!/^400/.test(e.message)) throw e; r = {text: "", lang: ""}; }   // 힌트 형식이 거부되면 힌트 없이
+  if (!r.text) r = await run(false);
+  return r;
 }
 // 추론(reasoning) 모델은 답하기 전에 '생각'하느라 수 초가 걸림 → 번역은 생각 없이 바로(none)
 function tuneMT(body){
@@ -487,14 +722,15 @@ Rules:
   const body = {model: cfg.mt, messages: [{role:"system", content: sys}, {role:"user", content: `<utterance>${text}</utterance>`}]};
   tuneMT(body);
   if (!onFirst) {
-    const j = await (await api("chat/completions", body)).json();
+    const j = await (await chat(body)).json();
+    if (j.service_tier) tm.tier = j.service_tier;
     return cleanOut(j.choices?.[0]?.message?.content || "");
   }
   body.stream = true;                              // 번역문을 만들어지는 대로 받음
-  const r = await api("chat/completions", body);
+  const r = await chat(body);
   if (!r.body || !r.body.getReader) {              // 스트리밍을 못 받는 환경
     const txt = await r.text(); let acc = "";
-    for (const line of txt.split("\n")) { const d0 = line.trim(); if (!d0.startsWith("data:")) continue; try { acc += JSON.parse(d0.slice(5)).choices?.[0]?.delta?.content || ""; } catch {} }
+    for (const line of txt.split("\n")) { const d0 = line.trim(); if (!d0.startsWith("data:")) continue; try { const o = JSON.parse(d0.slice(5)); if (o.service_tier) tm.tier = o.service_tier; acc += o.choices?.[0]?.delta?.content || ""; } catch {} }
     return cleanOut(acc);
   }
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -509,7 +745,7 @@ Rules:
       if (!line.startsWith("data:")) continue;
       const data = line.slice(5).trim();
       if (data === "[DONE]") continue;
-      try { acc += JSON.parse(data).choices?.[0]?.delta?.content || ""; } catch {}
+      try { const o = JSON.parse(data); if (o.service_tier) tm.tier = o.service_tier; acc += o.choices?.[0]?.delta?.content || ""; } catch {}
     }
     if (!sent) { const f = firstSentence(cleanOut(acc)); if (f) { sent = true; onFirst(f); } }
   }
@@ -543,7 +779,8 @@ async function detectAndTranslate(text){
 Output ONLY one line of JSON: {"lang":"xx","ko":"Korean translation"}`;
   const body = {model: cfg.mt, messages: [{role: "system", content: sys}, {role: "user", content: `<utterance>${text}</utterance>`}]};
   tuneMT(body);
-  const raw = ((await (await api("chat/completions", body)).json()).choices?.[0]?.message?.content || "").trim();
+  const j0 = await (await chat(body)).json(); if (j0.service_tier) tm.tier = j0.service_tier;
+  const raw = (j0.choices?.[0]?.message?.content || "").trim();
   try {
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     return {lang: String(j.lang || ""), ko: String(j.ko || "").trim()};
@@ -557,11 +794,13 @@ let lastRun = {};
 function timing(){
   const t = tm, parts = [];
   if (t.stt) parts.push(`인식 ${secs(t.rel, t.stt)}s`);
-  if (t.mt && t.stt) parts.push(`번역 ${secs(t.stt, t.mt)}s`);
+  if (t.mt && t.stt) parts.push(`번역 ${secs(t.stt, t.mt)}s${t.tier ? (/fast|priority/i.test(t.tier) ? " (Fast)" : " (일반)") : ""}`);
   if (t.say) parts.push(`첫 음성까지 ${secs(t.rel, t.say)}s`);
   const line = parts.join(" · ");
   lastRun.line = line;
-  const info = [lastRun.file && `${lastRun.file} (압축 ${lastRun.enc}s)`, line, lastRun.retry].filter(Boolean).join(" · ");
+  const r = lastRun;
+  const info = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), line, r.retry, r.why,
+    store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : ""].filter(Boolean).join(" · ");
   if ($("perf")) $("perf").textContent = "최근 처리: " + info;
   return line;
 }
@@ -588,7 +827,7 @@ async function translateAndSpeak(text, s, d, g, note){
   if (g !== gen) return;
   if (!out) { show("", text); setState("IDLE", "번역 결과가 없습니다 · 다시 말씀해 주세요"); afterPlayback(); return; }
   show(out, text); if (tm.say) $("diag").textContent = timing();
-  lastAudio = {text: out, lang: d};
+  lastAudio = {text: out, lang: d, sub: text};
   await speakRest(out, first, firstDone, d, g, note);
 }
 async function speakRest(out, first, firstDone, d, g, note){
@@ -603,7 +842,7 @@ async function speakRest(out, first, firstDone, d, g, note){
   setState("IDLE", spoke ? undefined : "이 언어는 기기 음성이 없어 자막만 표시합니다");
   afterPlayback();
 }
-async function pipeline(w, wav, g, tRel){
+async function pipeline(w, wav, g, tRel, liveP){
   tm = {rel: tRel};
   const p = langCode;
   let s = w === "doctor" ? "ko" : p, d = w === "doctor" ? p : "ko";
@@ -616,20 +855,13 @@ async function pipeline(w, wav, g, tRel){
       setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요" : "목소리가 들리지 않았습니다 · 다시 눌러 말씀해 주세요");
       afterPlayback(); return;
     }
-    const t0 = now(); const up = await uploadFile(wav);
-    lastRun = {file: `${up.name.endsWith("ogg") ? "압축" : "WAV"} ${Math.max(1, Math.round(up.blob.size / 1024))}KB`, enc: (now() - t0).toFixed(1)};
-    let text;
-    try { text = await transcribe(up, p === "auto" ? null : s); }
-    catch (e) {                                     // 압축 파일을 서버가 못 읽으면 WAV로 한 번 더
-      if (up.name === "speech.wav" || !/^400/.test(e.message || "")) throw e;
-      store.set("oggBad", "1"); lastRun.retry = "압축 거부 → WAV 재전송";
-      text = await transcribe({blob: wav.blob, name: "speech.wav"}, p === "auto" ? null : s);
-    }
-    tm.stt = now();
-    if (g !== gen) return;
+    const rec = await recognize(wav, p === "auto" ? null : s, liveP, g);
+    if (!rec || g !== gen) return;
+    tm.stt = now(); lastRun = rec.info;
+    const text = rec.text;
     if (!text){ setState("IDLE", "인식되지 않았습니다"); afterPlayback(); return; }
     if (p === "auto") {                             // 언어 감지 + 한국어 번역
-      const heard = normLang(sttLang);
+      const heard = normLang(rec.lang);
       if (hangulRatio(text) > 0.5 || heard === "ko") { show(text, ""); setState("IDLE", "한국어로 들렸습니다 · 환자가 자기 나라 말로 말씀하게 해 주세요"); afterPlayback(); return; }
       let lang = BYCODE[heard] ? heard : "", ko = null;
       if (!lang) {                                  // 음성 인식이 언어를 못 알려 줬을 때만 글자를 보고 판단
@@ -648,7 +880,7 @@ async function pipeline(w, wav, g, tRel){
       }
       who = "patient";
       if (ko !== null) {                            // 이미 번역됨 (글자로 판단한 경우)
-        tm.mt = now(); show(ko, text); lastAudio = {text: ko, lang: "ko"};
+        tm.mt = now(); show(ko, text); lastAudio = {text: ko, lang: "ko", sub: text};
         await speakRest(ko, "", null, "ko", g, note);
       } else {
         await translateAndSpeak(text, lang, "ko", g, note);
@@ -819,6 +1051,7 @@ for (const [id, w] of [["btnDoctor","doctor"], ["btnPatient","patient"]]){
 async function replay(){
   if (!lastAudio || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) return;
   stopPlayer(); const g = ++gen;
+  show(lastAudio.text, lastAudio.sub || "");
   setState("SPEAK", "다시 듣기");
   try {
     const a = await speech(lastAudio.text, lastAudio.lang);
@@ -831,12 +1064,14 @@ $("btnReplay").onclick = () => { wakeAudio(); replay(); };
 $("btnSettings").onclick = () => { fillSheet(); $("err").textContent = ""; $("sheet").classList.add("show"); };
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.key) $("sheet").classList.remove("show"); });   // 바깥을 누르면 닫기
 
-function fillSheet(){ $("key").value = cfg.key; $("mStt").value = cfg.stt; $("mMt").value = cfg.mt; $("mTts").value = cfg.tts; $("always").checked = cfg.always; }
+function fillSheet(){ $("key").value = cfg.key; $("mStt").value = cfg.stt; $("mMt").value = cfg.mt; $("mTts").value = cfg.tts; $("always").checked = cfg.always; $("live").checked = cfg.live !== false; }
 $("btnStart").onclick = async () => {
-  cfg = {key: $("key").value.trim(), stt: $("mStt").value.trim() || DEF.stt, mt: $("mMt").value.trim() || DEF.mt, tts: $("mTts").value.trim() || DEF.tts, always: $("always").checked};
+  cfg = {key: $("key").value.trim(), stt: $("mStt").value.trim() || DEF.stt, mt: $("mMt").value.trim() || DEF.mt, tts: $("mTts").value.trim() || DEF.tts, always: $("always").checked, live: $("live").checked};
   if (!cfg.key.startsWith("sk-")){ $("err").textContent = "API key를 확인해 주세요 (sk-로 시작)"; return; }
   for (const k of ["key","stt","mt","tts"]) store.set(k, cfg[k]);
-  store.set("always", cfg.always ? "1" : "0");
+  store.set("always", cfg.always ? "1" : "0"); store.set("live", cfg.live ? "1" : "0");
+  ls.close(); Object.assign(ls, {pausedUntil: 0, pauses: 0, fails: 0, slow: 0, drop: new Set(), lastErr: ""}); if (cfg.live) ls.connect();
+  store.set("fastBad", "");                                          // 번역 모델이 바뀌었을 수 있으니 Fast 모드 다시 시도
   try {
     audioReady = false; wakeAudio(); primeMic();                          // 설정이 바뀌었을 수 있으니 다시 준비
     if (cfg.always) { if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} } await openMic(); }
@@ -907,7 +1142,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v32";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v33";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -945,7 +1180,8 @@ function primeMic(){
     .catch(() => { micPrimed = false; });
 }
 warm(true);
-setInterval(() => { if (document.visibilityState === "visible" && state === "IDLE") warm(true); }, 90000);
+if (cfg.key) ls.connect();
+setInterval(() => { if (document.visibilityState === "visible" && state === "IDLE") { warm(true); ls.connect(); } }, 90000);
 if (cfg.key) {
   if (cfg.always) {
     try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}
@@ -953,9 +1189,9 @@ if (cfg.key) {
   } else primeMic();
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") { if (state === "IDLE" || state === "ERR") closeMic(); return; }
+  if (document.visibilityState === "hidden") { if (state === "IDLE" || state === "ERR") { closeMic(); ls.close(); } return; }
   if (document.visibilityState !== "visible" || !cfg.key || state !== "IDLE") return;
-  warm(true);
+  warm(true); ls.connect();
   if (cfg.always) { if (stream && !micLive()) closeMic(); if (!stream) openMic().catch(() => {}); }
   else { micPrimed = false; primeMic(); }
 });
