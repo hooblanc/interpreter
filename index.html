@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=31">
+<link rel="manifest" href="manifest.webmanifest?v=32">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -93,7 +93,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v31</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v32</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -101,6 +101,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
     <label for="mTts">음성 출력 (GPT 음성: gpt-realtime-2.1-mini · device = 휴대폰 내장 음성)</label><input type="text" id="mTts">
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 대기 중에도 켜 두기 (버튼 반응이 빨라지고 첫마디가 잘리지 않음 · 번역 소리가 작거나 안 나면 끄세요)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
+    <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5">최근 처리: 아직 없음</div>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">저장하고 시작</button>
   </div>
@@ -377,7 +378,11 @@ async function press(w){
   try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
   if (stream && !micLive()) closeMic();            // 끊긴 마이크는 다시 엶
   if (!cfg.always || !stream) {
-    try { await openMic(); } catch (e) { setState("ERR", "마이크를 열 수 없습니다 · 마이크 권한을 확인하세요"); return; }
+    try { await openMic(); }
+    catch (e) {                                     // 앞서 실패한 시도를 이어받았을 수 있음 → 새로 한 번 더
+      closeMic();
+      try { await openMic(); } catch (e2) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
+    }
     if (!held[w]) { if (!cfg.always) closeMic(); return; }   // 마이크가 열리기 전에 이미 손을 뗀 경우
     if (!stream) { setState("ERR", "마이크를 열 수 없습니다 · 다시 눌러 주세요"); return; }
   }
@@ -430,6 +435,7 @@ const NAME2CODE = {thai:"th", vietnamese:"vi", english:"en", chinese:"zh", manda
 const ISO3 = {tha:"th", vie:"vi", eng:"en", zho:"zh", cmn:"zh", chi:"zh", jpn:"ja", tgl:"tl", fil:"tl", ind:"id", msa:"ms", zsm:"ms", khm:"km", mya:"my", bur:"my", lao:"lo", nep:"ne", npi:"ne", hin:"hi", ben:"bn", urd:"ur", sin:"si", tam:"ta", pan:"pa", uzb:"uz", uzn:"uz", kaz:"kk", kir:"ky", tgk:"tg", rus:"ru", ukr:"uk", mon:"mn", khk:"mn", ara:"ar", fas:"fa", per:"fa", pus:"ps", tur:"tr", heb:"he", swa:"sw", amh:"am", fra:"fr", fre:"fr", spa:"es", por:"pt", deu:"de", ger:"de", ita:"it", nld:"nl", dut:"nl", pol:"pl", ron:"ro", rum:"ro", kor:"ko"};
 const normLang = c => { c = String(c || "").toLowerCase().trim(); if (NAME2CODE[c]) return NAME2CODE[c]; const b = c.split(/[-_]/)[0]; return ISO3[b] || b.slice(0, 3); };
 async function uploadFile(wav){
+  if (store.get("oggBad", "") === "1") return {blob: wav.blob, name: "speech.wav"};
   try { const ogg = await PTTCodec.encode(wav.f32); if (ogg && ogg.size > 100) return {blob: ogg, name: "speech.ogg"}; } catch {}
   return {blob: wav.blob, name: "speech.wav"};
 }
@@ -547,12 +553,17 @@ const hangulRatio = s => { const L = [...s].filter(c => /\p{L}/u.test(c)); retur
 
 let tm = {};
 const secs = (a, b) => (b - a).toFixed(1);
+let lastRun = {};
 function timing(){
   const t = tm, parts = [];
   if (t.stt) parts.push(`인식 ${secs(t.rel, t.stt)}s`);
   if (t.mt && t.stt) parts.push(`번역 ${secs(t.stt, t.mt)}s`);
   if (t.say) parts.push(`첫 음성까지 ${secs(t.rel, t.say)}s`);
-  return parts.join(" · ");
+  const line = parts.join(" · ");
+  lastRun.line = line;
+  const info = [lastRun.file && `${lastRun.file} (압축 ${lastRun.enc}s)`, line, lastRun.retry].filter(Boolean).join(" · ");
+  if ($("perf")) $("perf").textContent = "최근 처리: " + info;
+  return line;
 }
 // 문장 하나를 읽고, 다 읽으면 끝나는 Promise. 소리를 낼 수 없으면 false
 async function sayPart(t, lang, g, note){
@@ -605,11 +616,13 @@ async function pipeline(w, wav, g, tRel){
       setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요" : "목소리가 들리지 않았습니다 · 다시 눌러 말씀해 주세요");
       afterPlayback(); return;
     }
-    const up = await uploadFile(wav);
+    const t0 = now(); const up = await uploadFile(wav);
+    lastRun = {file: `${up.name.endsWith("ogg") ? "압축" : "WAV"} ${Math.max(1, Math.round(up.blob.size / 1024))}KB`, enc: (now() - t0).toFixed(1)};
     let text;
     try { text = await transcribe(up, p === "auto" ? null : s); }
     catch (e) {                                     // 압축 파일을 서버가 못 읽으면 WAV로 한 번 더
       if (up.name === "speech.wav" || !/^400/.test(e.message || "")) throw e;
+      store.set("oggBad", "1"); lastRun.retry = "압축 거부 → WAV 재전송";
       text = await transcribe({blob: wav.blob, name: "speech.wav"}, p === "auto" ? null : s);
     }
     tm.stt = now();
@@ -748,7 +761,11 @@ function toPlayback(){
   closeMic();                                         // iPhone: 마이크가 열려 있으면 소리가 막히거나 수화기로 나감
   if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} }
 }
-function afterPlayback(){ if (cfg.always && state === "IDLE") openMic().catch(() => {}); }
+function afterPlayback(){
+  if (!cfg.always || !(state === "IDLE" || state === "ERR")) return;
+  if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
+  openMic().catch(() => {});
+}
 let utter = null, pollT = 0, guardT = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
 function play(a, g, then){
   stopPlayer(); toPlayback();
@@ -890,7 +907,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v31";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v32";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
