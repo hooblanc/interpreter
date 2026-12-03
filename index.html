@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=38">
+<link rel="manifest" href="manifest.webmanifest?v=39">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -95,7 +95,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v38</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v39</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -253,6 +253,7 @@ const OLD_ORDER = ["vi","en","zh","uz","ne","id","km","ru","mn"];
 let langCode = "auto";   // 앱을 켤 때마다 '자동 감지'로 시작 (최근 쓴 언어는 버튼으로 바로 고를 수 있음)
 let recent = (() => { try { const r = JSON.parse(store.get("recent", "null")); if (Array.isArray(r)) return r.filter(c => BYCODE[c]); } catch {} return ["vi","en","zh","uz","ne"]; })();
 let ctx, stream, src, proc, sink, ring, ringPos = 0, chunks = null;
+let micOpenedAt = 0, micSignalAt = 0, micFixAt = -1e9, micFixes = 0, micFixCount = 0, silentRuns = 0;   // '죽은 마이크'(완전한 0만 보냄) 감지용
 let state = "IDLE", who = null, pressT = 0, relT = 0, lastTap = 0, gen = 0, postTimer = 0, maxTimer = 0;
 let player = null, lastAudio = null, wakeLock = null, shown = ["", ""], turnFile = false, replayAt = 0;
 
@@ -334,8 +335,11 @@ function setupMic(){
   proc = ctx.createScriptProcessor(2048, 1, 1);
   sink = ctx.createGain(); sink.gain.value = 0;
   ring = new Float32Array(Math.round(ctx.sampleRate * T.PRE)); ringPos = 0;
+  micOpenedAt = performance.now(); micSignalAt = 0;
   proc.onaudioprocess = e => {
-    const d = e.inputBuffer.getChannelData(0);
+    const d = e.inputBuffer.getChannelData(0), t = performance.now();
+    for (let i = 0; i < d.length; i += 16) if (d[i] !== 0) { micSignalAt = t; micFixes = 0; break; }
+    if (chunks && micDead(800) && t - micFixAt > 3000) fixMic();   // 녹음 중인데 0.8초째 완전한 무음 → 그 자리에서 마이크 다시 켬 (계속 말하면 이어서 녹음)
     if (chunks) { chunks.push(new Float32Array(d)); ls.feed(d); }
     for (let i = 0; i < d.length; i++){ ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
   };
@@ -348,6 +352,19 @@ function closeMic(){
   stream.getTracks().forEach(t => t.stop());
   stream = src = proc = sink = null;
 }
+// 켠 지 ms 넘었는데 그동안(또는 마지막 소리 뒤로) ms 넘게 완전한 0만 들어옴 → 마이크가 죽은 것으로 봄
+function micDead(ms){ const t = performance.now(); return !!stream && t - micOpenedAt > ms && t - Math.max(micSignalAt, micOpenedAt) > ms; }
+function fixMic(){
+  micFixAt = performance.now(); micFixes++; micFixCount++; updPerf();
+  closeMic();
+  if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
+  openMic().catch(() => {});
+}
+// 대기 중 감시: 1.5초 넘게 완전한 무음이면 다시 켬 (잘못 판단해 계속 껐다 켜지 않도록 연속 2번까지만)
+setInterval(() => {
+  if (!cfg.always || !(state === "IDLE" || state === "ERR") || player || rt.speaking) return;
+  if (micDead(1500) && micFixes < 2 && performance.now() - micFixAt > 5000) fixMic();
+}, 1000);
 function preRoll(){ return cfg.always && ring && stream ? new Float32Array([...ring.subarray(ringPos), ...ring.subarray(0, ringPos)]) : new Float32Array(0); }
 
 function toWav(parts, inRate){
@@ -383,7 +400,7 @@ async function press(w){
   who = w; pressT = now();
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
   try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
-  if (stream && !micLive()) closeMic();            // 끊긴 마이크는 다시 엶
+  if (stream && (!micLive() || micDead(1000))) { if (micLive()) { micFixAt = performance.now(); micFixCount++; } closeMic(); }   // 끊겼거나 무음만 보내는 마이크는 새로 켬
   if (!cfg.always || !stream) {
     setState("PREP");                               // 마이크를 켜는 동안에도 누른 게 바로 보이게
     const ok = await openMicSafe();
@@ -836,7 +853,7 @@ function abLine(){
 function updPerf(){
   const r = lastRun, t = tm;
   const run = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), runLine(t, true), r.retry, r.why, t.endWhy && "음성 끝 판단: " + t.endWhy,
-    store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : ""].filter(Boolean).join(" · ");
+    store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : "", micFixCount ? `마이크 무음 감지 ${micFixCount}번 (자동으로 다시 켬)` : ""].filter(Boolean).join(" · ");
   const lines = ["최근 처리: " + (run || "아직 없음")];
   if (hist.length) {
     const col = k => hist.map(h => h[k]).filter(v => typeof v === "number");
@@ -924,13 +941,16 @@ async function pipeline(w, wav, g, tRel, liveP, forced){
       setState("IDLE", "환자가 먼저 말씀하시면 언어를 자동으로 찾습니다"); afterPlayback(); return;
     }
     if (wav.sec < 0.3 || wav.db < -70) {             // 녹음이 거의 비어 있음 → 서버 오류(400) 대신 안내
-      setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요" : "목소리가 들리지 않았습니다 · 다시 눌러 말씀해 주세요");
+      if (wav.sec >= 0.3) { micFixCount++; silentRuns++; updPerf(); $("diag").textContent = `마이크 무음 (최대 ${Math.round(wav.db)}dB) → 마이크를 다시 켭니다`; }
+      setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요"
+        : silentRuns >= 2 ? "마이크가 계속 무음입니다 · 앱을 완전히 닫았다가 다시 열어 주세요"   // 다시 켜도 안 되는 경우 (다른 앱이 마이크를 쓰는 중 등)
+        : "마이크에 소리가 들어오지 않았습니다 · 다시 눌러 말씀해 주세요");
       afterPlayback(); return;
     }
     const hint = p === "auto" ? null : s;           // 언어 힌트 (자동 감지 첫마디는 없음)
     const rec = await recognize(wav, hint, liveP, g, forced);
     if (!rec || g !== gen) return;
-    tm.stt = now(); lastRun = rec.info;
+    tm.stt = now(); lastRun = rec.info; silentRuns = 0;
     if (hint) abAdd(liveP ? "live" : "file", tm.stt - tRel);   // 실시간/파일 인식 시간 비교용
     updPerf();
     const text = rec.text;
@@ -1090,8 +1110,8 @@ const rt = {
   cancelResp(id){ try { this.dc?.send(JSON.stringify({type: "response.cancel", event_id: "cancel_" + (++this.ctl), response_id: id})); } catch {} },
   finish(why){
     clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || "";
-    // 다 말한 뒤 재생기를 끔 (마지막 소리가 폰에서 다 나오도록 0.6초 뒤). 이어서 다음 문장을 말하면 취소됨
-    clearTimeout(this.idleMuteT); this.idleMuteT = setTimeout(() => { if (!this.speaking && this.el) this.el.muted = true; }, 600);
+    // 다 말한 뒤 재생기를 끔 (마지막 소리가 폰에서 다 나오도록 0.4초 뒤). 이어서 다음 문장을 말하면 취소됨
+    clearTimeout(this.idleMuteT); this.idleMuteT = setTimeout(() => { if (!this.speaking && this.el) this.el.muted = true; }, 400);
     const f = this.onDone; this.onDone = null; f && f();
   },
   stop(){
@@ -1115,16 +1135,17 @@ function toPlayback(){
   clearTimeout(reopenT); closeMic();                                         // iPhone: 마이크가 열려 있으면 소리가 막히거나 수화기로 나감
   if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} }
 }
-// 대기 중 마이크 다시 켜기: 마지막 소리가 휴대폰에서 다 나온 뒤(0.7초 여유)에 켬
-// (iPhone은 마이크를 켜는 순간 재생 중인 소리가 끊기거나 수화기로 넘어감)
+// 대기 중 마이크 다시 켜기: 소리가 다 나오고 재생기가 꺼진 뒤(0.4초) 소리 모드를 마이크용으로 바꾸고(0.6초), 잠시 뒤 마이크를 켬(1.0초)
+// (iPhone: 재생 중에 마이크를 켜면 소리가 끊기고, 여러 전환이 겹치면 마이크가 무음만 보내는 경우가 있어 간격을 둠)
 function afterPlayback(){
   clearTimeout(reopenT);
   if (!cfg.always) return;
+  const idle = () => (state === "IDLE" || state === "ERR") && !player && !rt.speaking;
   reopenT = setTimeout(() => {
-    if (!(state === "IDLE" || state === "ERR") || player || rt.speaking) return;
+    if (!idle()) return;
     if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
-    openMic().catch(() => {});
-  }, 700);
+    reopenT = setTimeout(() => { if (idle()) openMic().catch(() => {}); }, 400);
+  }, 600);
 }
 let utter = null, pollT = 0, guardT = 0, reopenT = 0, endWhy = "", lastCancel = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
 function play(a, g, then, onSound){
@@ -1297,7 +1318,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v38";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v39";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
