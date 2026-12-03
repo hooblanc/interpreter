@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=34">
+<link rel="manifest" href="manifest.webmanifest?v=35">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -93,7 +93,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v34</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v35</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -371,7 +371,7 @@ const now = () => performance.now() / 1000;
 const held = {doctor:false, patient:false};
 async function press(w){
   if (state === "LISTEN") return;                  // interlock
-  warm();                                          // 말하는 동안 서버 연결을 미리 준비
+  clearTimeout(reopenT); warm();                                          // 말하는 동안 서버 연결을 미리 준비
   if (state === "POSTROLL") finalize();
   stopPlayer(); gen++;
   who = w; pressT = now();
@@ -820,7 +820,7 @@ function abLine(){
 }
 function updPerf(){
   const r = lastRun, t = tm;
-  const run = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), runLine(t, true), r.retry, r.why,
+  const run = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), runLine(t, true), r.retry, r.why, t.endWhy && "음성 끝 판단: " + t.endWhy,
     store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : ""].filter(Boolean).join(" · ");
   const lines = ["최근 처리: " + (run || "아직 없음")];
   if (hist.length) {
@@ -865,7 +865,9 @@ async function sayPart(t, lang, g, note){
   if (!a) return false;
   if (!tm.say) { tm.say = now(); updPerf(); }
   setState("SPEAK", rtFallbackNote || note); rtFallbackNote = "";
+  endWhy = "";
   await new Promise(res => play(a, g, res, () => { if (g === gen && !tm.sound) { tm.sound = now(); updPerf(); } }));
+  if (g === gen && endWhy && endWhy !== "server") tm.endWhy = endWhy;
   return true;
 }
 // 번역을 받아 오는 대로 첫 문장부터 읽기 시작하고, 나머지는 이어서 읽음
@@ -997,7 +999,9 @@ const rt = {
     this.ready.catch(() => { this.failedAt = performance.now(); try { if (pcTry && pcTry !== this.pc) pcTry.close(); } catch {} this.reset(); });
     return this.ready;
   },
-  // 받은 음성의 크기를 재서, 응답이 끝난(response.done) 뒤 0.8초 이상 조용하면 재생 끝으로 판단
+  // 재생 끝은 서버의 output_audio_buffer.stopped 신호로 판단. 이 측정은 신호가 끝내 안 올 때를 위한 비상용:
+  // 소리가 났다가 2초 넘게 조용할 때, 또는 소리가 아예 시작되지 않았을 때만 끝냄
+  // (GPT 음성은 말소리를 재생보다 빨리 만들어 두므로 response.done 뒤에도 한참 말함 → 성급히 끝내면 말이 잘림)
   watch(stream){
     try {
       if (!ctx) return;
@@ -1009,11 +1013,14 @@ const rt = {
         let sum = 0; for (const v of buf) sum += v * v;
         const loud = Math.sqrt(sum / buf.length) > 0.01, t = performance.now();
         if (loud) { this.lastLoud = t; this.heard = true; if (this.speaking) this.sounded(); }
-        if (this.speaking && this.genDone && t - (this.lastLoud || 0) > 800 && (this.heard || t - this.genDone > 2500)) this.finish();
+        if (this.speaking && this.genDone) {
+          if (this.heard && t - (this.lastLoud || 0) > 2000) this.finish("무음 2초");
+          else if (!this.heard && !this.started && t - this.genDone > 3000) this.finish("소리 없음");
+        }
       }, 100);
     } catch {}
   },
-  reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish(); },
+  reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish("연결 끊김"); },
   say(text, lang, onDone, onSound){
     this.stop(); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
     this.curResp = null; this.started = false;
@@ -1021,7 +1028,7 @@ const rt = {
     this.dc.send(JSON.stringify({type: "response.create", response: {
       conversation: "none", output_modalities: ["audio"], input: [],
       instructions: `Say exactly the following, in ${NAME[lang] || lang}, word for word:\n${text}`}}));
-    clearTimeout(this.timer); this.timer = setTimeout(() => this.finish(), 60000);   // 안전장치
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.finish("시간 초과"), 60000);   // 안전장치
   },
   event(ev){
     if (!this.speaking) return;
@@ -1030,17 +1037,17 @@ const rt = {
     if (rid && this.curResp && rid !== this.curResp) return;   // 앞 문장의 늦은 신호는 무시
     if (ev.type === "output_audio_buffer.started") { this.started = true; this.sounded(); return; }
     if (ev.type === "output_audio_buffer.stopped" || ev.type === "output_audio_buffer.cleared") {
-      if (this.started || (rid && rid === this.curResp)) this.finish();   // 이번 문장의 '끝'만 인정
+      if (this.started || (rid && rid === this.curResp)) this.finish("server");   // 이번 문장의 '끝'만 인정
       return;
     }
     if (ev.type === "response.done") {
-      if (ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish();
-      else this.genDone = performance.now();             // 생성 완료 → 이제 소리가 그치면 끝
+      if (ev.response?.status && ev.response.status !== "completed" && ev.response.status !== "in_progress") this.finish("응답 " + ev.response.status);
+      else this.genDone = performance.now();             // 말소리 생성 완료 (재생은 아직 계속될 수 있음)
     }
-    if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish(); }
+    if (ev.type === "error") { rtFallbackNote = "GPT 음성 오류: " + (ev.error?.message || "").slice(0, 60); this.finish("오류"); }
   },
   sounded(){ const f = this.onSound; this.onSound = null; f && f(); },   // 소리가 실제로 나오기 시작함 (한 번만)
-  finish(){ clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; const f = this.onDone; this.onDone = null; f && f(); },
+  finish(why){ clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || ""; const f = this.onDone; this.onDone = null; f && f(); },
   stop(){
     if (!this.speaking) return;
     this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer);
@@ -1049,15 +1056,21 @@ const rt = {
   },
 };
 function toPlayback(){
-  closeMic();                                         // iPhone: 마이크가 열려 있으면 소리가 막히거나 수화기로 나감
+  clearTimeout(reopenT); closeMic();                                         // iPhone: 마이크가 열려 있으면 소리가 막히거나 수화기로 나감
   if (navigator.audioSession) { try { navigator.audioSession.type = "playback"; } catch {} }
 }
+// 대기 중 마이크 다시 켜기: 마지막 소리가 휴대폰에서 다 나온 뒤(0.7초 여유)에 켬
+// (iPhone은 마이크를 켜는 순간 재생 중인 소리가 끊기거나 수화기로 넘어감)
 function afterPlayback(){
-  if (!cfg.always || !(state === "IDLE" || state === "ERR")) return;
-  if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
-  openMic().catch(() => {});
+  clearTimeout(reopenT);
+  if (!cfg.always) return;
+  reopenT = setTimeout(() => {
+    if (!(state === "IDLE" || state === "ERR") || player || rt.speaking) return;
+    if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
+    openMic().catch(() => {});
+  }, 700);
 }
-let utter = null, pollT = 0, guardT = 0;   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
+let utter = null, pollT = 0, guardT = 0, reopenT = 0, endWhy = "";   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
 function play(a, g, then, onSound){
   stopPlayer(); toPlayback();
   let sounded = false; const sound = () => { if (!sounded) { sounded = true; try { onSound && onSound(); } catch {} } };
@@ -1070,7 +1083,9 @@ function play(a, g, then, onSound){
     afterPlayback();
   };
   // 안전장치: 끝 신호가 끝내 안 오면 글자 수로 계산한 최대 시간 뒤에 대기로 복귀
-  const guard = n => { clearTimeout(guardT); guardT = setTimeout(done(n), (4 + (a.text || "").length * 0.18) * 1000); };
+  const guard = n => { clearTimeout(guardT); guardT = setTimeout(() => {
+    if (a.kind === "rt" && rt.speaking) rt.finish("시간 초과"); else { endWhy = "시간 초과"; done(n)(); }
+  }, (6 + (a.text || "").length * 0.3) * 1000); };
   if (a.kind === "rt" && !(rt.dc && rt.dc.readyState === "open")) a = {kind: "device", text: a.text, lang: a.lang};
   if (a.kind === "rt"){
     const n = {stop(){ rt.stop(); }};
@@ -1205,7 +1220,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v34";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v35";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
