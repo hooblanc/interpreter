@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=37">
+<link rel="manifest" href="manifest.webmanifest?v=38">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -95,7 +95,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v37</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v38</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -984,7 +984,7 @@ let rtFallbackNote = "";
 /* ── GPT 음성: Realtime API(WebRTC)에 연결해 두고, 번역문을 그대로 읽게 함 ── */
 const rt = {
   pc: null, dc: null, el: null, ready: null, onDone: null, timer: 0, speaking: false,
-  failedAt: 0, sent: 0, got: 0, mine: 0, ctl: 0, stoppedAt: 0, unmuteT: 0, sayAt: 0,
+  failedAt: 0, sent: 0, got: 0, mine: 0, ctl: 0, stoppedAt: 0, unmuteT: 0, sayAt: 0, idleMuteT: 0,
   connect(){
     if (this.ready) return this.ready;
     if (this.failedAt && performance.now() - this.failedAt < 60000) return Promise.reject(new Error("최근 연결 실패"));
@@ -992,7 +992,9 @@ const rt = {
     this.ready = (async () => {
       const pc = pcTry = new RTCPeerConnection();
       this.el = this.el || Object.assign(document.createElement("audio"), {autoplay: true, playsInline: true});
-      pc.ontrack = e => { this.el.srcObject = e.streams[0]; this.el.play().catch(() => {}); this.watch(e.streams[0]); };
+      // 재생기는 말할 때만 켬: iPhone은 재생기가 시작될 때 마이크가 켜져 있으면 '통화 음량', 꺼져 있으면 '미디어 음량'으로 정함.
+      // 말할 때마다 마이크를 끈 상태에서 새로 켜서 늘 같은(미디어) 음량으로 → 볼륨 버튼으로 줄인 크기가 그대로 유지됨
+      pc.ontrack = e => { if (!this.speaking) this.el.muted = true; this.el.srcObject = e.streams[0]; this.el.play().catch(() => {}); this.watch(e.streams[0]); };
       pc.addTransceiver("audio", {direction: "sendrecv"});          // 마이크는 보내지 않음 (출력만 사용)
       const dc = pc.createDataChannel("oai-events");
       dc.onmessage = e => this.event(JSON.parse(e.data));
@@ -1037,7 +1039,7 @@ const rt = {
   },
   reset(){ try { this.pc?.close(); } catch {} this.pc = this.dc = this.ready = null; if (this.speaking) this.finish("연결 끊김"); },
   say(text, lang, onDone, onSound){
-    this.stop(); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
+    this.stop(); clearTimeout(this.idleMuteT); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
     this.curResp = null; this.started = false;
     this.mine = ++this.sent; this.sayAt = performance.now();   // 이번 요청 번호 (서버 응답과 순서대로 짝지음)
     if (this.el) {
@@ -1086,7 +1088,12 @@ const rt = {
   sounded(){ const f = this.onSound; this.onSound = null; f && f(); },   // 소리가 실제로 나오기 시작함 (한 번만)
   unmute(){ clearTimeout(this.unmuteT); if (this.el) this.el.muted = false; },
   cancelResp(id){ try { this.dc?.send(JSON.stringify({type: "response.cancel", event_id: "cancel_" + (++this.ctl), response_id: id})); } catch {} },
-  finish(why){ clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || ""; const f = this.onDone; this.onDone = null; f && f(); },
+  finish(why){
+    clearTimeout(this.timer); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || "";
+    // 다 말한 뒤 재생기를 끔 (마지막 소리가 폰에서 다 나오도록 0.6초 뒤). 이어서 다음 문장을 말하면 취소됨
+    clearTimeout(this.idleMuteT); this.idleMuteT = setTimeout(() => { if (!this.speaking && this.el) this.el.muted = true; }, 600);
+    const f = this.onDone; this.onDone = null; f && f();
+  },
   stop(){
     if (!this.speaking) return;
     this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer); clearTimeout(this.unmuteT);
@@ -1099,7 +1106,7 @@ const rt = {
   // 버튼(다시 듣기·말하기·중지)용: 앱이 '말하는 중'으로 알고 있지 않아도, 최근에 말한 소리가 남아 있을 수 있으면 무조건 끊음
   halt(){
     if (this.speaking) { this.stop(); return; }
-    if (!this.el || !this.dc || this.dc.readyState !== "open" || performance.now() - this.sayAt > 30000) return;
+    if (!this.el || !this.dc || this.dc.readyState !== "open" || !this.sayAt || performance.now() - this.sayAt > 30000) return;
     clearTimeout(this.unmuteT); this.el.muted = true; this.stoppedAt = performance.now();
     try { this.dc.send(JSON.stringify({type: "output_audio_buffer.clear", event_id: "clear_" + (++this.ctl)})); } catch {}
   },
@@ -1290,7 +1297,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v37";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v38";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
