@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=43">
+<link rel="manifest" href="manifest.webmanifest?v=44">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -96,7 +96,7 @@ select.lang{appearance:none;-webkit-appearance:none;padding-right:14px;color:#e2
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v43</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v44</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -381,6 +381,26 @@ function hintAfterSelect(){ if (langCode !== "auto" && (state === "IDLE" || stat
 // 살아 있는 마이크: 트랙이 끝나지 않았고(ended 아님), 시스템이 막지 않음(muted 아님).
 // (조용할 때 완전한 0을 보내는 건 아이폰 잡음 제거의 정상 동작이라 끊김으로 보지 않음)
 const micLive = () => !!stream && stream.getTracks().some(t => t.readyState === "live" && !t.muted);
+// ── 오디오 처리 장치(AudioContext) ──
+// iPhone: 다른 앱에 다녀오면 예전 AudioContext가 멈추거나(녹음에 빈 소리만 남음) 마이크 소리를 0으로만 받는 경우가 있고,
+// 마이크만 새로 켜서는 풀리지 않음(앱을 껐다 켜야 풀림). → 화면을 떠나면 정리하고, 돌아오면 앱을 새로 켠 것처럼 새로 준비.
+// 그래도 무음이면 다음에 누를 때(터치 안에서) AudioContext까지 새로 만들어 바로 켬
+let ctxSuspect = false, ctxTouch = false, gestureRebuild = false, procCount = 0, procAtListen = 0, recRate = 48000, freshT = 0, noAudioT = 0, pressN = 0, lastSilent = "";
+const ctxOk = () => !!ctx && ctx.state !== "closed" && ctx.state !== "interrupted";
+function freshCtx(touch){                           // 예전 것은 닫고 새로 만듦 (마이크는 건드리지 않음). touch: 화면 터치 안에서 부름
+  const c = ctx; ctx = null;
+  try { c?.close?.().catch(() => {}); } catch {}
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { ctx.resume(); } catch {}
+  ctxSuspect = false; ctxTouch = !!touch;
+  try { if (rt.el?.srcObject) rt.watch(rt.el.srcObject); } catch {}   // GPT 음성 소리 측정도 새 AudioContext로
+}
+function rebuildAudio(){ closeMic(); freshCtx(true); gestureRebuild = false; }   // 터치 안에서만 부름: 새 AudioContext + 새 마이크
+function rewireCtx(){                               // 터치 안에서만 부름: AudioContext만 새로 만들고, 열린 마이크는 그대로 연결 (마이크를 새로 여는 시간 없음)
+  if (src) { try { proc.disconnect(); src.disconnect(); sink.disconnect(); } catch {} src = proc = sink = null; }
+  freshCtx(true);
+  if (stream) setupMic();
+}
 let micEpoch = 0, micOpening = null, micOpeningEp = -1;
 async function openMic(){
   if (stream) return;
@@ -390,7 +410,7 @@ async function openMic(){
   micOpening = (async () => {
     const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
     if (ep !== micEpoch || stream) { st.getTracks().forEach(t => t.stop()); return; }   // 그 사이 '닫기' 요청이 있었음
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    try { if (!ctxOk()) freshCtx(); } catch (e) { st.getTracks().forEach(t => t.stop()); throw e; }
     stream = st;
     setupMic();
   })();
@@ -400,8 +420,9 @@ function setupMic(){
   src = ctx.createMediaStreamSource(stream);
   proc = ctx.createScriptProcessor(2048, 1, 1);
   sink = ctx.createGain(); sink.gain.value = 0;
-  ring = new Float32Array(Math.round(ctx.sampleRate * T.PRE)); ringPos = 0;
+  ring = new Float32Array(Math.round(ctx.sampleRate * T.PRE)); ringPos = 0; recRate = ctx.sampleRate;
   proc.onaudioprocess = e => {
+    procCount++;                                    // 소리 처리가 실제로 돌고 있는지 확인용
     const d = e.inputBuffer.getChannelData(0);
     if (chunks) { chunks.push(new Float32Array(d)); ls.feed(d); }
     for (let i = 0; i < d.length; i++){ ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
@@ -421,7 +442,7 @@ setInterval(() => {
   if (micLive()) { micFixes = 0; return; }
   if (micFixes >= 3 || performance.now() - micFixAt < 3000) return;
   micFixAt = performance.now(); micFixes++; micCutCount++; updPerf();
-  closeMic();
+  closeMic(); try { if (ctxSuspect || !ctxOk()) freshCtx(); } catch {}
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
   openMic().catch(() => {});
 }, 1000);
@@ -465,7 +486,8 @@ async function press(w){
   if (state !== "PREP") shown = snapScreen();                        // 짧은 탭이면 되돌릴 화면
   who = w; pressT = now();
   if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
-  try { if (ctx && ctx.state !== "running") ctx.resume(); } catch {}
+  try { if (gestureRebuild || ctxSuspect || !ctxOk()) rebuildAudio(); } catch {}   // (보통은 바로 앞 화면 터치 처리에서 이미 새로 준비됨)
+  try { if (ctx.state !== "running") ctx.resume(); } catch {}
   if (stream && !micLive()) { micCutCount++; closeMic(); }       // 끊긴 마이크는 새로 켬
   if (!cfg.always || !stream) {
     setState("PREP");                               // 마이크를 켜는 동안에도 누른 게 바로 보이게
@@ -488,7 +510,16 @@ async function press(w){
   clearTimeout(maxTimer); maxTimer = setTimeout(() => release(w), T.MAX * 1000);
   setState("LISTEN"); show("", "");
   if (navigator.vibrate) navigator.vibrate(15);
+  // 1.2초가 지나도 마이크 소리가 전혀 처리되지 않으면(오디오가 멈춘 상태) 계속 말하게 두지 않고 바로 알림 → 다음 누름에서 새로 준비
+  const pn = ++pressN; procAtListen = procCount; clearTimeout(noAudioT);
+  noAudioT = setTimeout(() => {
+    if (state !== "LISTEN" || pn !== pressN || procCount !== procAtListen) return;
+    lastSilent = `소리 처리 안 됨 · 오디오 ${ctx?.state || "없음"} · ${micInfo()}`; silentCount++; updPerf();
+    chunks = null; ls.cancel(); clearTimeout(maxTimer); closeMic(); gestureRebuild = true;
+    restoreScreen(shown); setState("ERR", "마이크가 준비되지 않았습니다 · 손을 떼고 다시 눌러 주세요");
+  }, 1200);
 }
+const micInfo = () => "마이크 " + (stream ? stream.getTracks().map(t => t.readyState + (t.muted ? "·막힘" : "")).join(",") : "꺼짐");
 function release(w){
   if (state !== "LISTEN" || w !== who) return;
   clearTimeout(maxTimer);
@@ -513,11 +544,12 @@ async function openMicSafe(){
 }
 function finalize(){
   if (state !== "POSTROLL") return;
-  clearTimeout(postTimer);
+  clearTimeout(postTimer); clearTimeout(noAudioT);
   const parts = chunks || []; chunks = null;
+  const diag = `소리 처리 ${((procCount - procAtListen) * 2048 / recRate).toFixed(1)}초 · 오디오 ${ctx?.state || "없음"} · ${micInfo()}`;   // 무음일 때 원인 확인용
   closeMic();                                                       // 녹음이 끝나면 마이크를 닫아 재생을 방해하지 않게
   setState("WORK");
-  const wav = toWav(parts, ctx.sampleRate);
+  const wav = toWav(parts, recRate); wav.diag = diag;
   const liveP = (wav.sec < 0.3 || wav.db < -70) ? (ls.cancel(), null) : ls.end();
   pipeline(who, wav, gen, relT, liveP, turnFile);
 }
@@ -996,7 +1028,7 @@ function abLine(){
 function updPerf(){
   const r = lastRun, t = tm;
   const run = [r.file && (r.enc ? `${r.file} (압축 ${r.enc}s)` : r.file), runLine(t, true), r.retry, r.why, t.rtNote, t.endWhy && "음성 끝 판단: " + t.endWhy,
-    store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : "", micCutCount ? `마이크 끊김 ${micCutCount}번 (자동으로 다시 켬)` : "", silentCount ? `무음 녹음 ${silentCount}번` : ""].filter(Boolean).join(" · ");
+    store.get("fastBad", "") === "1" ? "Fast 미지원 → 일반 번역" : "", micCutCount ? `마이크 끊김 ${micCutCount}번 (자동으로 다시 켬)` : "", silentCount ? `무음 녹음 ${silentCount}번 (마지막: ${lastSilent})` : ""].filter(Boolean).join(" · ");
   const lines = ["최근 처리: " + (run || "아직 없음")];
   if (hist.length) {
     const col = k => hist.map(h => h[k]).filter(v => typeof v === "number");
@@ -1123,7 +1155,7 @@ async function pipeline(w, wav, g, tRel, liveP, forced){
       setState("IDLE", "환자가 먼저 말씀하시면 언어를 자동으로 찾습니다"); afterPlayback(); return;
     }
     if (wav.sec < 0.3 || wav.db < -70) {             // 녹음이 거의 비어 있음 → 서버 오류(400) 대신 안내
-      if (wav.sec >= 0.3) { silentCount++; silentRuns++; updPerf(); $("diag").textContent = `무음 녹음 (최대 ${Math.round(wav.db)}dB) · 마이크는 새로 켭니다`; }
+      if (wav.sec >= 0.3) { silentCount++; silentRuns++; gestureRebuild = true; lastSilent = `${Math.round(wav.db)}dB · ${wav.diag}`; updPerf(); $("diag").textContent = `무음 녹음 (${lastSilent}) · 다음에 누를 때 새로 준비`; }
       setState("IDLE", wav.sec < 0.3 ? "말씀이 너무 짧았습니다 · 조금 더 길게 눌러 주세요"
         : silentRuns >= 3 ? "소리가 계속 들어오지 않습니다 · 앱을 완전히 닫았다가 다시 열어 주세요"   // 새로 켜도 안 되는 경우 (다른 앱이 마이크를 쓰는 중 등)
         : "소리가 들어오지 않았습니다 · 다시 눌러 말씀해 주세요");
@@ -1410,9 +1442,9 @@ function afterPlayback(){
   if (!cfg.always) return;
   const idle = () => (state === "IDLE" || state === "ERR") && !player && !rt.speaking && document.visibilityState === "visible";   // 숨겨진 동안에는 켜지 않음 (돌아오면 켬)
   reopenT = setTimeout(() => {
-    if (!idle()) return;
+    if (!idle() || gestureRebuild) return;          // 무음 녹음 뒤에는 다음에 누를 때 새로 준비 (지금 켜 봐야 소용없음)
     if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
-    reopenT = setTimeout(() => { if (idle()) openMic().catch(() => {}); }, 400);
+    reopenT = setTimeout(() => { if (idle()) { try { if (ctxSuspect || !ctxOk()) { closeMic(); freshCtx(); } } catch {} openMic().catch(() => {}); } }, 400);
   }, 600);
 }
 let utter = null, pollT = 0, guardT = 0, reopenT = 0, endWhy = "", lastCancel = 0, playedKind = "";   // utter: 전역으로 붙잡아 둬야 iPhone이 끝 신호(onend)를 빠뜨리지 않음
@@ -1548,7 +1580,13 @@ $("btnStart").onclick = async () => {
 };
 let audioReady = false;
 function wakeAudio(forPlay){                                        // 화면 터치 안에서 호출. 처음 한 번만 실제로 준비 (forPlay: 곧 소리를 낼 터치)
-  try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch {}
+  const recording = state === "PREP" || state === "LISTEN" || state === "POSTROLL";
+  try {
+    if (recording) ctx?.resume();
+    else if (gestureRebuild || ctxSuspect || !ctxOk()) rebuildAudio();             // 무음 녹음 뒤 등: AudioContext와 마이크 모두 새로
+    else if (IOS && (!ctxTouch || ctx.state !== "running")) rewireCtx();           // 아이폰: 소리 처리는 터치 안에서 만든 AudioContext로만 (앱을 켠 뒤·돌아온 뒤 첫 터치)
+    else ctx.resume();
+  } catch {}
   // 꺼진 마이크 다시 켜기는 대기 중일 때만: 재생 중에 켜면 iPhone이 말소리를 끊음 (재생 중에는 일부러 꺼 둠)
   const idle = !forPlay && (state === "IDLE" || state === "ERR") && !player && !rt.speaking;   // 다시 듣기는 마이크를 건드리지 않음
   if (cfg.always && stream && !micLive() && idle) closeMic();       // 끊긴 마이크만 정리
@@ -1567,7 +1605,7 @@ function unlockAudio(){                                             // 반드시
   audioEl.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="; audioEl.play().catch(() => {});
 }
 $("btnTest").onclick = async () => {
-  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume();
+  try { if (!ctxOk()) freshCtx(true); else ctx.resume(); } catch {}
   toPlayback(); unlockAudio();
   const testTts = $("mTts").value.trim() || DEF.tts, testKey = $("key").value.trim();
   if (/realtime/.test(testTts) && testKey.startsWith("sk-")) {
@@ -1608,7 +1646,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v43";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v44";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -1650,13 +1688,17 @@ if (cfg.key) ls.connect();
 setInterval(() => { if (document.visibilityState === "visible" && (state === "IDLE" || state === "ERR")) { warm(true); ls.connect(); } }, 90000);
 if (cfg.key) {
   if (cfg.always) {
-    try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    try { if (!ctxOk()) freshCtx(); } catch {}
     micPrimed = true; openMic().catch(() => { micPrimed = false; primeMic(); });
   } else primeMic();
 }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") { hiddenAt = performance.now(); if (state === "IDLE" || state === "ERR") { closeMic(); ls.close(); } return; }
+  if (document.visibilityState === "hidden") {
+    hiddenAt = performance.now(); ctxSuspect = true; clearTimeout(freshT);   // 다녀온 AudioContext는 믿지 않음
+    if (state === "IDLE" || state === "ERR") { closeMic(); ls.close(); const c = ctx; ctx = null; try { c?.close?.().catch(() => {}); } catch {} }
+    return;
+  }
   const away = hiddenAt ? performance.now() - hiddenAt : 0; hiddenAt = 0;
   if (document.visibilityState !== "visible" || !cfg.key || !(state === "IDLE" || state === "ERR")) return;
   if (away > 30000) {                               // 30초 넘게 다른 화면에 있었음 → 끊겼을 수 있는 연결을 새로 (첫 통역이 늦거나 막히지 않게)
@@ -1664,7 +1706,16 @@ document.addEventListener("visibilitychange", () => {
     if (audioReady && /realtime/.test(cfg.tts) && !rt.speaking) { rt.reset(); rt.connect().catch(() => {}); }
   }
   warm(true); ls.connect();
-  if (cfg.always) { if (stream && !micLive()) closeMic(); if (!stream) openMic().catch(() => {}); }
+  if (cfg.always) {
+    clearTimeout(freshT);
+    freshT = setTimeout(() => {                     // 앱을 새로 켰을 때와 똑같이: 새 AudioContext + 소리 모드를 녹음용으로 + 새 마이크
+      if (document.visibilityState !== "visible" || !(state === "IDLE" || state === "ERR") || player || rt.speaking) return;
+      try { if (ctxSuspect || !ctxOk()) { closeMic(); freshCtx(); } } catch {}
+      if (stream && !micLive()) closeMic();
+      if (navigator.audioSession) { try { navigator.audioSession.type = "play-and-record"; } catch {} }
+      if (!stream) openMic().catch(() => {});
+    }, 500);
+  }
   else { micPrimed = false; primeMic(); }
 });
 try { navigator.storage?.persist?.(); } catch {}                    // 저장 공간을 '지우지 말아 달라'고 요청
