@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=52">
+<link rel="manifest" href="manifest.webmanifest?v=53">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -44,7 +44,8 @@ html.ios-app #top{height:52px;padding-top:0}
 #langGrid button small{display:block;font-size:11px;font-weight:400;color:var(--mute);margin-top:2px}
 #langGrid button .fl{display:block;font-size:26px;line-height:30px;margin-bottom:3px;letter-spacing:2px}   /* 국기: 환자가 먼저 눈으로 찾는 곳 */
 @media (max-width:340px){ #langGrid button{font-size:15px} }   /* 아주 좁은 화면: Українська 같은 긴 낱말이 버튼 밖으로 나가지 않게 */
-.text{flex:1;min-height:0;padding-bottom:46px;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
+.text{flex:1;min-height:0;padding-bottom:46px;overflow-y:auto;display:flex;flex-direction:column;text-align:center;gap:6px}
+.text>.main{margin-top:auto}.text>.sub{margin-bottom:auto}   /* 가운데 정렬. 글이 길면 맨 앞부터 보이고 아래로 스크롤 (justify-content:center는 넘칠 때 맨 앞이 잘려 안 보임) */
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .main.left{font-size:clamp(44px,14vw,64px);font-variant-numeric:tabular-nums}   /* 녹음 남은 시간: 멀리서도 보이게 크게 (가운데 영역 크기는 고정이라 다른 곳은 움직이지 않음) */
 .sub{font-size:clamp(20px,5.6vw,26px);line-height:1.35;color:#cbd5e1;margin-top:8px}
@@ -148,7 +149,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v52</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v53</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -361,6 +362,7 @@ if (IOS && store.get("iosfix", "") !== "1") { store.set("iosfix", "1"); }
 if (store.get("micv2", "") !== "1") { cfg.always = true; store.set("always", "1"); store.set("micv2", "1"); }
 if (store.get("ttsv2", "") !== "1") { if (cfg.tts === "device") { cfg.tts = DEF.tts; store.set("tts", cfg.tts); } store.set("ttsv2", "1"); }
 for (const k of ["stt","mt","tts"]) if (RETIRED[cfg[k]] === k) { cfg[k] = DEF[k]; store.set(k, cfg[k]); }   // 예전 기본값을 저장해 둔 경우 자동 교체
+if (store.get("fastv53", "") !== "1") { store.set("fastBad", ""); store.set("fastv53", "1"); }   // v53: 예전에는 요약 요청 때문에 번역의 Fast가 꺼졌을 수 있음 → 한 번 다시 시도
 // 선택 언어는 코드로 저장. 예전 버전(순서 번호로 저장)도 자동 변환
 const OLD_ORDER = ["vi","en","zh","uz","ne","id","km","ru","mn"];
 let langCode = "auto";   // 앱을 켤 때마다 '자동 감지'로 시작 (최근 쓴 언어는 버튼으로 바로 고를 수 있음)
@@ -415,8 +417,9 @@ function updateGrid(){
 }
 $("langGrid").addEventListener("click", e => {
   const b = e.target.closest("button[data-c]"); if (!b) return;
-  wakeAudio(); if (!selectLang(b.dataset.c)) return;
-  newConvIfNeeded();                               // 1시간 넘게 통역이 없었으면 여기서부터 새 환자
+  wakeAudio();
+  newConvIfNeeded();                               // 1시간 넘게 통역이 없었으면 여기서부터 새 환자 (언어를 바꾸기 전에: 앞 환자 기록에 새 언어가 붙지 않게)
+  if (!selectLang(b.dataset.c)) return;
   setState("IDLE", `환자 언어: ${flagOf(b.dataset.c)} ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`); hintAfterSelect();
 });
 function selectLang(c){
@@ -426,7 +429,8 @@ function selectLang(c){
   return true;
 }
 let hintOn = false;                                // 화면에 안내 문구가 떠 있는지
-function show(main, sub){ $("main").textContent = main; $("main").classList.remove("left"); $("sub").textContent = sub; hintOn = false; }
+function toTop(){ $("main").parentElement.scrollTop = 0; }   // 새 글은 맨 앞부터 보이게 (긴 번역을 아래로 내려 읽은 뒤에도)
+function show(main, sub){ $("main").textContent = main; $("main").classList.remove("left"); $("sub").textContent = sub; hintOn = false; toTop(); }
 // 안내 문구: 한국어 + 고른 환자 언어 (줄마다 글자 방향을 따로 정해 아랍어 등도 바르게)
 function showHint(){
   $("main").textContent = ""; $("main").classList.remove("left");
@@ -434,7 +438,7 @@ function showHint(){
   const ko = document.createElement("div"); ko.textContent = HINT_KO; sub.appendChild(ko);
   const t = langCode !== "auto" && HINT[langCode];
   if (t) { const d = document.createElement("div"); d.className = "hintp"; d.dir = "auto"; d.lang = L(langCode)[5] || langCode; d.textContent = t; sub.appendChild(d); }
-  hintOn = true;
+  hintOn = true; toTop();
 }
 const snapScreen = () => hintOn ? null : [$("main").textContent, $("sub").textContent];
 const restoreScreen = v => v ? show(...v) : showHint();
@@ -871,15 +875,16 @@ function warm(force){
   fetch("https://api.openai.com/v1/models?limit=1", {headers: {Authorization: "Bearer " + cfg.key}}).catch(() => {});
 }
 // 번역 요청: Fast 모드(같은 모델, 더 빠른 처리)로 보냄. 거부되면 일반 처리로 다시 보내고 이후로는 일반만
-async function chat(body, signal){                 // signal: 따로 정한 제한 시간 (요약은 더 길게)
-  if (store.get("fastBad", "") !== "1") body.service_tier = "fast";
+// flag: Fast 거부를 기억해 두는 이름. 요약은 설정(생각 정도·JSON·긴 글)이 달라 따로 기억 → 요약 때문에 번역의 Fast가 꺼지지 않게
+async function chat(body, signal, flag = "fastBad"){   // signal: 따로 정한 제한 시간 (요약은 더 길게)
+  if (store.get(flag, "") !== "1") body.service_tier = "fast";
   try { return await api("chat/completions", body, true, signal); }
   catch (e) {
     const m = e.message || "";
     if (!body.service_tier || !(/^4(00|03|04|22)/.test(m) || (/^429/.test(m) && /tier|fast|priority/i.test(m)))) throw e;
     delete body.service_tier;
     const r = await api("chat/completions", body, true, signal);  // 일반 처리로 다시 (이것도 실패하면 그 오류를 보여 줌)
-    if (!/^429/.test(m)) store.set("fastBad", "1");  // 일반은 되고 Fast만 거부됨 → 이후로는 일반만
+    if (!/^429/.test(m)) store.set(flag, "1");       // 일반은 되고 Fast만 거부됨 → 이후로는 일반만
     return r;
   }
 }
@@ -1659,21 +1664,32 @@ $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.k
    1시간 넘게 통역이 없었으면 다른 환자로 보고 자동으로 옮김.
    기록은 이 휴대폰(localStorage)에만 저장 → 앱을 닫았다 열어도 남음 */
 const CONV_GAP = 60 * 60 * 1000, HIST_MAX = 100;
-const readJSON = (st, k) => { try { return JSON.parse(st.getItem(k) || "null"); } catch { return null; } };
+const readJSON = (k, session) => { try { return JSON.parse((session ? sessionStorage : localStorage).getItem(k) || "null"); } catch { return null; } };   // 저장 공간을 막아 둔 브라우저에서도 앱이 멈추지 않게 (저장 공간 접근도 try 안에서)
 const newConv = () => ({turns: [], sum: null});
-let conv = (() => { const c = readJSON(localStorage, "ptt.conv") || readJSON(sessionStorage, "ptt.conv"); return c && Array.isArray(c.turns) ? {turns: c.turns, sum: c.sum || null} : newConv(); })();
-let recs = (() => { const h = readJSON(localStorage, "ptt.recs"); return Array.isArray(h) ? h.filter(e => e && e.id && Array.isArray(e.turns)).slice(0, HIST_MAX) : []; })();
+let conv = (() => { const c = readJSON("ptt.conv") || readJSON("ptt.conv", true); return c && Array.isArray(c.turns) ? {turns: c.turns, sum: c.sum || null} : newConv(); })();
+let recs = (() => { const h = readJSON("ptt.recs"); return Array.isArray(h) ? h.filter(e => e && e.id && Array.isArray(e.turns)).slice(0, HIST_MAX) : []; })();
 let convEpoch = 0;                                  // '신규 환자'를 누를 때마다 증가: 그 전에 시작된 통역은 새 환자 기록에 넣지 않음
 let sumView = "now", sumEntry = null, sumShown = "", sumData = null;
 const sumJobs = new Map();                          // 진행 중인 요약 요청 (같은 대화를 두 번 요청하지 않게)
-function saveConv(){ try { localStorage.setItem("ptt.conv", JSON.stringify(conv)); sessionStorage.removeItem("ptt.conv"); } catch {} updSumBtn(); }
-function saveHist(){                                // 저장 공간이 모자라면 오래된 기록의 대화 원문부터 비우고(요약은 남김), 그래도 모자라면 가장 오래된 기록부터 지움
+// 저장 공간이 꽉 찬 경우만 줄임 (저장을 아예 막아 둔 브라우저 등 다른 오류면 기록을 지우지 않고 앱을 켜 둔 동안은 그대로 둠)
+const isQuota = e => e?.name === "QuotaExceededError" || e?.name === "NS_ERROR_DOM_QUOTA_REACHED" || e?.code === 22 || e?.code === 1014;
+function trimRecs(){                                // 저장 공간 만들기: 요약이 있는 가장 오래된 기록의 대화 원문부터 비우고(요약은 남김), 없으면 가장 오래된 기록을 지움
+  const old = [...recs].reverse().find(e => e.sum && e.turns.length);
+  if (old) old.turns = []; else if (recs.length) recs.pop(); else return false;
+  return true;
+}
+function saveConv(){                                // 지금 환자의 대화: 공간이 모자라면 지난 기록을 줄여서라도 저장 (앱이 닫혀도 남게)
+  for (let k = 0; k < 2 * HIST_MAX + 2; k++) {
+    try { localStorage.setItem("ptt.conv", JSON.stringify(conv)); break; }
+    catch (e) { if (!isQuota(e) || !trimRecs()) break; try { localStorage.setItem("ptt.recs", JSON.stringify(recs)); } catch {} }
+  }
+  try { sessionStorage.removeItem("ptt.conv"); } catch {}
+  updSumBtn();
+}
+function saveHist(){                                // 공간이 모자라면 오래된 기록부터 줄임 (trimRecs)
   for (let k = 0; k < 2 * HIST_MAX + 2; k++) {
     try { localStorage.setItem("ptt.recs", JSON.stringify(recs)); updSumBtn(); return true; }
-    catch {
-      const old = [...recs].reverse().find(e => e.sum && e.turns.length);
-      if (old) old.turns = []; else if (recs.length) recs.pop(); else break;
-    }
+    catch (e) { if (!isQuota(e) || !trimRecs()) break; }
   }
   updSumBtn(); return false;
 }
@@ -1682,7 +1698,10 @@ const convLang = turns => { for (let i = turns.length - 1; i >= 0; i--) { const 
 const convKey = (turns, p) => `${turns[0]?.t || 0}|${turns.length}|${p}|${turns[turns.length - 1]?.t || 0}`;
 function getSummary(turns, p, key, force){         // 요약 받기 (같은 대화의 요청이 진행 중이면 그 결과를 같이 씀)
   if (force || !sumJobs.has(key)) {
-    const pr = summarize(turns, p), done = () => { if (sumJobs.get(key) === pr) sumJobs.delete(key); };
+    const pr = summarize(turns, p), done = () => {
+      if (sumJobs.get(key) === pr) sumJobs.delete(key);
+      setTimeout(() => { if (sumView === "list" && isOpen()) showList(); }, 0);   // 목록을 보는 중이면 '요약하는 중…'을 바로 고침 (성공·실패 모두. 결과를 저장한 뒤에)
+    };
     pr.then(done, done); sumJobs.set(key, pr);
   }
   return sumJobs.get(key);
@@ -1692,7 +1711,7 @@ function fillEntry(e, force){                       // 이전 기록의 요약�
   const key = convKey(e.turns, e.p);
   return getSummary(e.turns, e.p, key, force).then(r => {
     const cur = recs.find(x => x.id === e.id);
-    if (cur) { cur.sum = {key, ko: r.ko, pt: r.pt}; saveHist(); if (sumView === "list" && isOpen()) showList(); }
+    if (cur) { cur.sum = {key, ko: r.ko, pt: r.pt}; saveHist(); }
     return r;
   });
 }
@@ -1763,7 +1782,7 @@ Answer with JSON only, exactly in this shape: {"ko":[{"h":"heading","items":["it
     let bad = false, last = null;
     for (let k = 0; k < 4; k++) {
       let j;
-      try { j = await (await retry1(() => chat(body, ac.signal))).json(); }
+      try { j = await (await retry1(() => chat(body, ac.signal, "sumFastBad"))).json(); }
       catch (e) {
         const m = String(e?.message || "");
         if (/^400/.test(m) && /reasoning/i.test(m) && body.reasoning_effort && body.reasoning_effort !== "none") { body.reasoning_effort = "none"; continue; }
@@ -1871,12 +1890,19 @@ async function showItem(it, mode, force){           // mode: "sum" 요약 · "ra
   const cached = itemSum(it), stale = !!cached && koHeads(cached, it.p);   // 예전 요약(환자 쪽 제목이 한국어)은 새로 만듦
   if (!force && cached && !stale) { renderSum(cached, it); return; }
   if (stale) force = true;
-  if (!it.turns.length) { sumMsg(["요약이 없습니다", "저장 공간이 모자라 대화 원문을 지웠습니다"]); return; }
+  if (!it.turns.length) {                           // 원문을 지운 기록은 새로 만들 수 없음 → 있는 요약을 그대로 (남은 한국어 제목만 영어로)
+    if (cached) renderSum(fixHeads(cached, it.p), it); else sumMsg(["요약이 없습니다", "저장 공간이 모자라 대화 원문을 지웠습니다"]);
+    return;
+  }
   sumMsg([`요약하는 중… (대화 ${it.n}개)`]);
   try {
     const r = it.now ? await nowSummary(it, force) : await fillEntry(it, force);
     if (sumShown === tag && isOpen()) renderSum(r, it);
-  } catch (err) { if (sumShown === tag && isOpen()) sumMsg(["요약하지 못했습니다", sumErr(err)], () => showItem(it, "sum", true)); }
+  } catch (err) {
+    if (sumShown !== tag || !isOpen()) return;
+    if (stale) renderSum(fixHeads(cached, it.p), it);   // 예전 요약을 새로 만들지 못함(인터넷 등) → 예전 요약이라도 보여 줌 (다음에 열 때 다시 시도)
+    else sumMsg(["요약하지 못했습니다", sumErr(err)], () => showItem(it, "sum", true));
+  }
 }
 function nowSummary(it, force){                     // 진행 중인 환자의 요약 (그사이 대화가 늘지 않았으면 저장)
   const key = convKey(it.turns, it.p);
@@ -1889,14 +1915,32 @@ function sumText({sum, p}){                        // 복사용 글: 항목별 �
 function rawText(it){                               // 복사용 글: 대화 원문
   return [`[대화 원문] ${$("sumMeta").textContent}`, ...it.turns.map(t => `${hm(t.t)} ${t.who === "doctor" ? "의사" : "환자"}: ${t.src}\n  → ${t.dst}`)].join("\n");
 }
-$("btnPrev").onclick = () => { $("sumSheet").classList.add("show"); setView("list"); };
-$("sumBack").onclick = () => setView("list");
-$("sumBody").addEventListener("click", ev => { const r = ev.target.closest(".hrow"); if (!r) return; const it = r.dataset.id === "now" ? nowItem() : recs.find(x => x.id === r.dataset.id); if (it) setView("item", it); });
+// 갤럭시(안드로이드) '뒤로' 버튼·몸짓: 앱을 나가지 않고 창 안에서 한 단계씩 (기록 하나 → 목록 → 창 닫기).
+// 창을 열 때·기록 하나를 열 때 '뒤로' 기록을 하나씩 쌓고, 창 안의 버튼으로 목록에 가거나 닫으면 쌓은 만큼 되돌려 둠
+const NAV_ID = Math.random().toString(36).slice(2);  // 이번에 연 앱의 기록만 셈 (새로 불러오기 전에 쌓인 기록은 무시)
+let navDepth = 0;                                   // 쌓아 둔 수: 0 없음 · 1 목록 · 2 기록 하나
+function navPush(){ try { history.pushState({ptt: navDepth + 1, id: NAV_ID}, ""); navDepth++; } catch {} }
+function navPop(n){ n = Math.min(n, navDepth); if (n < 1) return; navDepth -= n; try { history.go(-n); } catch {} }
+addEventListener("popstate", () => {
+  const s = history.state, d = s && s.id === NAV_ID ? Math.min(navDepth, s.ptt | 0) : 0;
+  if (d === navDepth) return;                       // 앱이 스스로 되돌린 경우 (화면은 이미 맞춰 둠)
+  navDepth = d;
+  if (!d) hideSum(); else if (sumView !== "list" && isOpen()) setView("list");
+});
+function hideSum(){ disarm(); $("sumSheet").classList.remove("show"); }
+function closeSum(){ hideSum(); navPop(navDepth); }
+function toList(){ setView("list"); navPop(navDepth - 1); }
+$("btnPrev").onclick = () => {
+  newConvIfNeeded();                                // 앱을 켜 둔 채 1시간 넘게 통역이 없었으면 앞 환자는 기록으로 (진행 중으로 보이지 않게)
+  $("sumSheet").classList.add("show"); setView("list"); if (!navDepth) navPush();
+};
+$("sumBack").onclick = toList;
+$("sumBody").addEventListener("click", ev => { const r = ev.target.closest(".hrow"); if (!r) return; const it = r.dataset.id === "now" ? nowItem() : recs.find(x => x.id === r.dataset.id); if (it) { setView("item", it); if (navDepth === 1) navPush(); } });
 $("sumRedo").onclick = () => { if (sumEntry?.now) showItem(sumEntry, "sum", true); };
-$("sumDel").onclick = () => armTap($("sumDel"), "삭제", () => { const id = sumEntry?.id; recs = recs.filter(x => x.id !== id); saveHist(); setView("list"); });
+$("sumDel").onclick = () => armTap($("sumDel"), "삭제", () => { const id = sumEntry?.id; recs = recs.filter(x => x.id !== id); saveHist(); toList(); });
 $("sumDelAll").onclick = () => armTap($("sumDelAll"), "모두 삭제", () => { recs = []; saveHist(); setView("list"); });
-$("sumClose").onclick = $("sumDone").onclick = () => { disarm(); $("sumSheet").classList.remove("show"); };
-$("sumSheet").addEventListener("click", e => { if (e.target === $("sumSheet")) { disarm(); $("sumSheet").classList.remove("show"); } });   // 바깥을 누르면 닫기
+$("sumClose").onclick = $("sumDone").onclick = closeSum;
+$("sumSheet").addEventListener("click", e => { if (e.target === $("sumSheet")) closeSum(); });   // 바깥을 누르면 닫기
 $("sumCopy").onclick = async () => {
   if (!sumData) return;
   const txt = noFlag(sumData.kind === "raw" ? rawText(sumData.it) : sumText(sumData)); let ok = false;
@@ -1917,7 +1961,7 @@ $("btnStart").onclick = async () => {
   if (cfg.live && !wasLive) { ab = AB_NEW(); store.set("ab", JSON.stringify(ab)); }   // 다시 켬 → 실시간/파일 비교를 처음부터
   updPerf();
   ls.close(); Object.assign(ls, {pausedUntil: 0, pauses: 0, fails: 0, slow: 0, drop: new Set(), lastErr: ""}); if (cfg.live) ls.connect();
-  store.set("fastBad", "");                                          // 번역 모델이 바뀌었을 수 있으니 Fast 모드 다시 시도
+  store.set("fastBad", ""); store.set("sumFastBad", "");             // 번역 모델이 바뀌었을 수 있으니 Fast 모드 다시 시도
   store.set("ttsGone", ""); store.set("fbAudioGone", ""); fbAudioBad = false; fbFails = 0;   // key가 바뀌었을 수 있으니 대체 음성도 다시 시도
   try {
     audioReady = false; wakeAudio(); primeMic();                          // 설정이 바뀌었을 수 있으니 다시 준비
@@ -1997,7 +2041,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v52";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v53";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -2008,7 +2052,7 @@ function showMetrics(){
 /* 자동 업데이트: 홈 화면 앱이 예전 파일을 붙잡고 있는 경우가 많아서,
    열 때마다 서버의 최신 버전 번호를 확인하고 다르면 새 파일로 다시 불러옴 */
 async function checkUpdate(){
-  if (location.protocol !== "https:") return;
+  if (location.protocol !== "https:" || isOpen()) return;   // 통역 기록을 보는 중에는 새로 불러오지 않음 (다음에 앱으로 돌아올 때 적용)
   try {
     const html = await (await fetch(location.pathname + "?check=" + Date.now(), {cache: "no-store"})).text();
     const latest = (html.match(/const VERSION = "(v\d+)"/) || [])[1];
@@ -2051,6 +2095,7 @@ document.addEventListener("visibilitychange", () => {
     return;
   }
   const away = hiddenAt ? performance.now() - hiddenAt : 0; hiddenAt = 0;
+  if (document.visibilityState === "visible") newConvIfNeeded();   // 다른 앱에 1시간 넘게 있다가 돌아옴 → 앞 환자는 기록으로
   if (document.visibilityState !== "visible" || !cfg.key || !(state === "IDLE" || state === "ERR")) return;
   if (away > 30000) {                               // 30초 넘게 다른 화면에 있었음 → 끊겼을 수 있는 연결을 새로 (첫 통역이 늦거나 막히지 않게)
     ls.close();
