@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=49">
+<link rel="manifest" href="manifest.webmanifest?v=50">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -55,12 +55,20 @@ html.ios-app #top{height:52px;padding-top:0}
 .talk.rec{background:var(--rec)!important;transform:scale(.98)}
 #status{flex:none;height:32px;line-height:32px;margin:4px 12px 0;padding:0 12px;border-radius:999px;text-align:center;font-size:14px;color:var(--mute);background:transparent;transition:background .15s}
 #status.busy{color:#fff;font-weight:600}
-/* 위쪽 막대: 신규 환자(언어 선택 화면으로) · 이전 환자(기록 목록) · 설정. 글자가 바뀌지 않는 고정 버튼이라 화면이 움직이지 않음 */
-#nav{flex:1;min-width:0;height:50px;display:flex;align-items:center;gap:6px;padding:0 12px}   /* 세 버튼은 글자만: 폭 320px 화면에도 한 줄에 들어감 */
-.nav{flex:none;height:38px;line-height:20px;white-space:nowrap;border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:999px;padding:8px 12px;font:inherit;font-size:15px;font-weight:600;touch-action:manipulation}
-.nav:active{background:#334155}
+/* 위쪽 막대: 신규 환자(언어 선택 화면으로) · 통역 기록(환자별 기록) · 설정.
+   크기가 정해진 버튼이라 화면이 움직이지 않음 · 폭 320px 화면에도 한 줄에 들어감 */
+#nav{flex:1;min-width:0;height:50px;display:flex;align-items:center;gap:8px;padding:0 12px}
+.nav,.icon{flex:none;height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:12px;font:inherit;touch-action:manipulation;transition:transform .08s,filter .08s}
+.nav{padding:0 13px 0 10px;white-space:nowrap;font-size:15px;font-weight:700;letter-spacing:-.2px}
+.ico{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#btnNew{border:0;color:#fff;background:linear-gradient(135deg,#14b8a6,#0f766e);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 3px 10px rgba(20,184,166,.28)}
+#btnPrev{border:1px solid #334155;color:#e2e8f0;background:linear-gradient(180deg,#22304a,#1a2436);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+#btnPrev .ico{color:#60a5fa}
 #btnPrev.empty{color:#64748b}
-.icon{border:0;background:#1e293b;color:#cbd5e1;border-radius:10px;width:40px;height:36px;font-size:18px}
+#btnPrev.empty .ico{color:#475569}
+.icon{width:40px;border:1px solid #334155;color:#cbd5e1;background:linear-gradient(180deg,#22304a,#1a2436);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.icon .ico{width:20px;height:20px}
+.nav:active,.icon:active{transform:scale(.96);filter:brightness(1.15)}
 #diag{flex:none;height:16px;line-height:16px;font-size:11px;color:#64748b;text-align:center}
 .sheet{position:fixed;inset:0;background:rgba(2,6,23,.92);display:none;justify-content:center;padding:20px;z-index:9;overflow-y:auto}
 .sheet.show{display:flex}
@@ -77,7 +85,8 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 #sumSheet .card{max-width:480px;padding:16px 16px 14px;margin:0 0 auto;min-height:100%;display:flex;flex-direction:column}   /* 화면을 채워 제목·탭은 위, 버튼은 아래에 고정: 목록↔요약을 오가도 움직이지 않음 */
 #sumBody{flex:1 0 auto}
 .sumHead{display:flex;align-items:center;gap:8px}
-.sumHead h2{flex:1;margin:0;font-size:20px}
+.sumHead h2{flex:1;margin:0;font-size:20px;display:flex;align-items:center;gap:8px}
+.sumHead h2 .ico{width:22px;height:22px;color:#60a5fa}
 .x{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:#1e293b;color:#cbd5e1;font:inherit;font-size:18px}
 #sumMeta{margin:6px 0 0;font-size:13px;color:var(--mute)}
 .sumSec{border-top:1px solid #334155;padding-top:10px;margin-top:12px}
@@ -114,10 +123,10 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 
 <div id="top">
   <div id="nav">
-    <button class="nav" id="btnNew" type="button">신규 환자</button>
-    <button class="nav empty" id="btnPrev" type="button">이전 환자</button>
+    <button class="nav" id="btnNew" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.6"/><path d="M2.8 20.2c.7-3.6 3.2-5.6 6.2-5.6s5.5 2 6.2 5.6"/><path d="M19 8.2v6M16 11.2h6"/></svg><span>신규 환자</span></button>
+    <button class="nav empty" id="btnPrev" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6a2.4 2.4 0 0 1-2.4 2.4H8.2l-4.7 3.6V5.9a2.4 2.4 0 0 1 2.4-2.4h12.2a2.4 2.4 0 0 1 2.4 2.4z"/><path d="M8 8.6h8.2M8 12.2h5.4"/></svg><span>통역 기록</span></button>
   </div>
-  <button class="icon" id="btnSettings" title="설정">⚙</button>
+  <button class="icon" id="btnSettings" type="button" title="설정" aria-label="설정"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h8.5M17.5 6.5H20M4 12h2.5M11.5 12H20M4 17.5h10M19 17.5h1"/><circle cx="15" cy="6.5" r="2.3"/><circle cx="9" cy="12" r="2.3"/><circle cx="16.5" cy="17.5" r="2.3"/></svg></button>
 </div>
 <div id="status" class="one"></div>
 
@@ -137,7 +146,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v49</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v50</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -154,7 +163,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 
 <div class="sheet" id="sumSheet">
   <div class="card">
-    <div class="sumHead"><h2>이전 환자</h2><button class="x" id="sumClose" type="button" aria-label="닫기">✕</button></div>
+    <div class="sumHead"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6a2.4 2.4 0 0 1-2.4 2.4H8.2l-4.7 3.6V5.9a2.4 2.4 0 0 1 2.4-2.4h12.2a2.4 2.4 0 0 1 2.4 2.4z"/><path d="M8 8.6h8.2M8 12.2h5.4"/></svg>통역 기록</h2><button class="x" id="sumClose" type="button" aria-label="닫기">✕</button></div>
     <p id="sumMeta"></p>
     <div id="sumBody"></div>
     <div class="sumBtns"><button id="sumBack" type="button">목록</button><button id="sumCopy" type="button">복사</button><button id="sumRedo" type="button">다시 요약</button><button id="sumDel" type="button">삭제</button><button id="sumDelAll" type="button">모두 삭제</button><button id="sumDone" type="button">닫기</button></div>
@@ -1636,8 +1645,8 @@ $("btnSettings").onclick = () => { fillSheet(); $("err").textContent = ""; $("sh
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.key) $("sheet").classList.remove("show"); });   // 바깥을 누르면 닫기
 
 /* ── 환자별 대화 기록과 진료 요약 ──
-   '신규 환자'를 누르면 지금 환자의 대화를 이전 환자 기록으로 옮기고(최대 100명, 넘으면 가장 오래된 것부터 지움) 언어 선택 화면으로.
-   '이전 환자'를 누르면 기록 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화.
+   '신규 환자'를 누르면 지금 환자의 대화를 통역 기록으로 옮기고(최대 100명, 넘으면 가장 오래된 것부터 지움) 언어 선택 화면으로.
+   '통역 기록'을 누르면 환자별 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화.
    1시간 넘게 통역이 없었으면 다른 환자로 보고 자동으로 옮김.
    기록은 이 휴대폰(localStorage)에만 저장 → 앱을 닫았다 열어도 남음 */
 const CONV_GAP = 60 * 60 * 1000, HIST_MAX = 100;
@@ -1699,7 +1708,7 @@ function logTurn(src, dst, s, d){                   // 통역 한 번: 원래 �
   conv.turns.push({t: Date.now(), who: s === "ko" ? "doctor" : "patient", s: s || "", d: d || "", src, dst});
   conv.sum = null; saveConv();                      // 대화가 늘었으니 요약은 다시 만들어야 함
 }
-// 신규 환자: 지금 환자의 대화를 이전 환자 기록으로 옮기고(요약은 뒤에서 만들어 둠) 언어 선택 화면(가운데 언어 목록)으로
+// 신규 환자: 지금 환자의 대화를 통역 기록으로 옮기고(요약은 뒤에서 만들어 둠) 언어 선택 화면(가운데 언어 목록)으로
 $("btnNew").onclick = () => {
   if (state === "PREP" || state === "LISTEN" || state === "POSTROLL") return;   // 녹음 중에는 무시
   if (state === "WORK" || state === "SPEAK") stopAll();                           // 번역·읽기 중이면 멈춤
@@ -1774,7 +1783,7 @@ function sumMsg(lines, retry){                      // 안내 문구 (글자로�
   if (retry) { const b = document.createElement("button"); b.type = "button"; b.className = "again"; b.textContent = "다시 요약"; b.onclick = retry; d.appendChild(b); }
   $("sumBody").textContent = ""; $("sumBody").appendChild(d);
 }
-// 이전 환자 창: 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화
+// 통역 기록 창: 환자별 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화
 // 진행 중인 지금 환자도 맨 위에 '진행 중'으로 보여 줌 (환자가 나가기 전에 요약을 보여 줄 수 있게)
 let showN = 0;
 const nowItem = () => { const t = conv.turns; if (!t.length) return null;
@@ -1822,8 +1831,8 @@ function setView(v, it){
 }
 function showList(){
   const now = nowItem();
-  $("sumMeta").textContent = recs.length ? `이전 환자 ${recs.length}명 · 이 휴대폰에만 저장 (최대 ${HIST_MAX}명)` : now ? "이전 환자 기록은 아직 없습니다" : "";
-  if (!now && !recs.length) { sumMsg(["저장된 기록이 없습니다", "진료가 끝나고 '신규 환자'를 누르면 그 환자의 기록이 여기에 저장됩니다"]); return; }
+  $("sumMeta").textContent = recs.length ? `지난 환자 ${recs.length}명 · 이 휴대폰에만 저장 (최대 ${HIST_MAX}명)` : now ? "지난 환자 기록은 아직 없습니다" : "";
+  if (!now && !recs.length) { sumMsg(["아직 통역 기록이 없습니다", "통역을 하면 여기에 환자별로 쌓입니다 (최대 100명)"]); return; }
   const box = document.createElement("div"); box.className = "recs";
   for (const it of [now, ...recs].filter(Boolean)) {
     const b = document.createElement("button"); b.type = "button"; b.className = "hrow" + (it.now ? " now" : ""); b.dataset.id = it.id;
@@ -1968,7 +1977,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v49";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v50";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
