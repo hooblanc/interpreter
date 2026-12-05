@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=47">
+<link rel="manifest" href="manifest.webmanifest?v=49">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -55,11 +55,11 @@ html.ios-app #top{height:52px;padding-top:0}
 .talk.rec{background:var(--rec)!important;transform:scale(.98)}
 #status{flex:none;height:32px;line-height:32px;margin:4px 12px 0;padding:0 12px;border-radius:999px;text-align:center;font-size:14px;color:var(--mute);background:transparent;transition:background .15s}
 #status.busy{color:#fff;font-weight:600}
-/* 위쪽 막대: 언어 선택(처음 화면으로) · 요약 · 설정. 글자가 바뀌지 않는 고정 버튼이라 화면이 움직이지 않음 */
-#nav{flex:1;min-width:0;height:50px;display:flex;align-items:center;gap:8px;padding:0 12px}
-.nav{flex:none;height:38px;line-height:20px;white-space:nowrap;border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:999px;padding:8px 14px;font:inherit;font-size:15px;font-weight:600;touch-action:manipulation}
+/* 위쪽 막대: 신규 환자(언어 선택 화면으로) · 이전 환자(기록 목록) · 설정. 글자가 바뀌지 않는 고정 버튼이라 화면이 움직이지 않음 */
+#nav{flex:1;min-width:0;height:50px;display:flex;align-items:center;gap:6px;padding:0 12px}   /* 세 버튼은 글자만: 폭 320px 화면에도 한 줄에 들어감 */
+.nav{flex:none;height:38px;line-height:20px;white-space:nowrap;border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:999px;padding:8px 12px;font:inherit;font-size:15px;font-weight:600;touch-action:manipulation}
 .nav:active{background:#334155}
-#btnSum.empty{color:#64748b}
+#btnPrev.empty{color:#64748b}
 .icon{border:0;background:#1e293b;color:#cbd5e1;border-radius:10px;width:40px;height:36px;font-size:18px}
 #diag{flex:none;height:16px;line-height:16px;font-size:11px;color:#64748b;text-align:center}
 .sheet{position:fixed;inset:0;background:rgba(2,6,23,.92);display:none;justify-content:center;padding:20px;z-index:9;overflow-y:auto}
@@ -74,7 +74,8 @@ html.ios-app #top{height:52px;padding-top:0}
 /* 요약 화면: 한국어(진료 기록용) + 환자 언어, 항목별 짧은 목록 */
 #sumSheet{padding:calc(env(safe-area-inset-top) + 14px) 12px 0}   /* 요약이 길어도 제목·닫기 버튼이 위쪽 상태 표시줄에 가리지 않게 */
 html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
-#sumSheet .card{max-width:480px;padding:16px 16px 14px}
+#sumSheet .card{max-width:480px;padding:16px 16px 14px;margin:0 0 auto;min-height:100%;display:flex;flex-direction:column}   /* 화면을 채워 제목·탭은 위, 버튼은 아래에 고정: 목록↔요약을 오가도 움직이지 않음 */
+#sumBody{flex:1 0 auto}
 .sumHead{display:flex;align-items:center;gap:8px}
 .sumHead h2{flex:1;margin:0;font-size:20px}
 .x{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:#1e293b;color:#cbd5e1;font:inherit;font-size:18px}
@@ -88,14 +89,33 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 .sumBtns{position:sticky;bottom:0;display:flex;gap:8px;margin:16px -16px -14px;padding:10px 16px calc(env(safe-area-inset-bottom) + 14px);background:#111827;border-top:1px solid #334155;border-radius:0 0 16px 16px}   /* 요약이 길어도 아래 버튼은 늘 보이게 */
 .sumBtns button{flex:1;height:46px;border:1px solid #334155;border-radius:12px;background:#1e293b;color:#e2e8f0;font:inherit;font-weight:600;font-size:16px}
 .sumBtns button:disabled{opacity:.4}
+.sumBtns [hidden]{display:none}
+.sumBtns button.warn{background:#7f1d1d;border-color:#b91c1c;color:#fecaca}
+.hrow.now{border-color:#1d4ed8}
+.badge{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;background:#1d4ed8;color:#fff;font-size:12px;font-weight:600;line-height:18px;vertical-align:1px}
+.more{display:block;width:100%;margin-top:18px;height:46px;border:1px solid #334155;border-radius:12px;background:#1e293b;color:#93c5fd;font:inherit;font-weight:600;font-size:16px}
+.sumNote{margin:16px 0 0;font-size:13px;color:var(--mute);text-align:center}
+/* 원문: 시간·말한 사람 / 원래 말 / 번역(흐리게) */
+.raw .turn{padding:9px 0;border-bottom:1px solid #1f2937}
+.raw .turn:last-child{border-bottom:0}
+.raw .who{font-size:12px;font-weight:600;color:#93c5fd}
+.raw .turn.patient .who{color:#fdba74}
+.raw .src{font-size:16px;line-height:1.45;color:#f1f5f9;margin-top:2px}
+.raw .dst{font-size:14px;line-height:1.4;color:#94a3b8;margin-top:3px;padding-inline-start:10px;border-inline-start:2px solid #334155}
+.recs{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.hrow{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;text-align:left;border:1px solid #334155;border-radius:12px;background:#0f172a;color:#e2e8f0;padding:10px 12px;font:inherit;touch-action:manipulation}
+.hrow:active{background:#1e293b}
+.hrow .h1{font-size:16px;font-weight:600}
+.hrow .h2{font-size:13px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sumMsg .again{display:block;margin:14px auto 0;height:44px;padding:0 22px;border:1px solid #334155;border-radius:12px;background:#1e293b;color:#e2e8f0;font:inherit;font-weight:600;font-size:16px}
 </style>
 </head>
 <body>
 
 <div id="top">
   <div id="nav">
-    <button class="nav" id="btnLang" type="button">🌐 언어 선택</button>
-    <button class="nav empty" id="btnSum" type="button">📋 요약</button>
+    <button class="nav" id="btnNew" type="button">신규 환자</button>
+    <button class="nav empty" id="btnPrev" type="button">이전 환자</button>
   </div>
   <button class="icon" id="btnSettings" title="설정">⚙</button>
 </div>
@@ -117,7 +137,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v47</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v49</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -134,10 +154,10 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 
 <div class="sheet" id="sumSheet">
   <div class="card">
-    <div class="sumHead"><h2>진료 요약</h2><button class="x" id="sumClose" type="button" aria-label="닫기">✕</button></div>
+    <div class="sumHead"><h2>이전 환자</h2><button class="x" id="sumClose" type="button" aria-label="닫기">✕</button></div>
     <p id="sumMeta"></p>
     <div id="sumBody"></div>
-    <div class="sumBtns"><button id="sumCopy" type="button">복사</button><button id="sumRedo" type="button">다시 요약</button><button id="sumDone" type="button">닫기</button></div>
+    <div class="sumBtns"><button id="sumBack" type="button">목록</button><button id="sumCopy" type="button">복사</button><button id="sumRedo" type="button">다시 요약</button><button id="sumDel" type="button">삭제</button><button id="sumDelAll" type="button">모두 삭제</button><button id="sumDone" type="button">닫기</button></div>
   </div>
 </div>
 
@@ -355,7 +375,7 @@ function updCtl(){
   $("btnReplay").classList.toggle("show", !!lastAudio && !lastAudio.partial && (state === "IDLE" || state === "SPEAK" || state === "ERR") && langCode !== "auto");
   $("btnStop").classList.toggle("show", state === "SPEAK" || state === "WORK");
 }
-// 환자 언어 표시 (언어는 처음 화면의 목록에서 고름: 위쪽 '언어 선택' → 처음 화면)
+// 환자 언어 표시 (언어는 처음 화면의 목록에서 고름: 위쪽 '신규 환자' → 처음 화면)
 function renderLangs(){
   const l = L(langCode);
   $("pLabel").textContent = "환자 말하기";
@@ -378,7 +398,7 @@ function updateGrid(){
 $("langGrid").addEventListener("click", e => {
   const b = e.target.closest("button[data-c]"); if (!b) return;
   wakeAudio(); if (!selectLang(b.dataset.c)) return;
-  newConvIfNeeded();                               // '언어 선택'으로 마무리한 대화가 있으면 여기서부터 새 환자
+  newConvIfNeeded();                               // 1시간 넘게 통역이 없었으면 여기서부터 새 환자
   setState("IDLE", `환자 언어: ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`); hintAfterSelect();
 });
 function selectLang(c){
@@ -1177,7 +1197,7 @@ async function translateAndSpeak(text, s, d, g, note){
     throw e;
   }
   run.mt = now();
-  if (out && ep === convEpoch) logTurn(text, out, s, d);   // 진료 요약용 기록 (중지했어도 번역된 말은 남김. 그사이 '언어 선택'을 눌렀으면 다음 환자 기록에 넣지 않음)
+  if (out && ep === convEpoch) logTurn(text, out, s, d);   // 진료 기록 (중지했어도 번역된 말은 남김. 그사이 '신규 환자'를 눌렀으면 새 환자 기록에 넣지 않음)
   if (out && u === uttN) { lastAudio = {text: out, lang: d, sub: text, run}; updCtl(); }   // 중지했어도 번역은 다시 듣기로 들을 수 있게
   if (g !== gen) return;
   if (!out) { show("", text); setState("IDLE", "번역 결과가 없습니다 · 다시 말씀해 주세요"); afterPlayback(); return; }
@@ -1615,19 +1635,63 @@ $("btnStop").onclick = stopAll;
 $("btnSettings").onclick = () => { fillSheet(); $("err").textContent = ""; $("sheet").classList.add("show"); };
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.key) $("sheet").classList.remove("show"); });   // 바깥을 누르면 닫기
 
-/* ── 환자 한 명과의 대화 기록과 진료 요약 ──
-   위쪽 '언어 선택'을 누르면 지금 환자와의 대화를 마무리하고, 다음 환자가 언어를 고르거나 말하기 시작하면 새 기록을 시작.
-   (그 사이에는 직전 환자의 요약을 볼 수 있음. 1시간 넘게 통역이 없었으면 다른 환자로 봄)
-   앱이 다시 불러와져도(자동 업데이트 등) 이어지도록 sessionStorage에 보관 → 앱을 완전히 닫으면 지워짐 */
-const CONV_GAP = 60 * 60 * 1000;
-let conv = (() => { try { const c = JSON.parse(sessionStorage.getItem("ptt.conv") || "null"); if (c && Array.isArray(c.turns)) return c; } catch {} return {turns: [], closed: false, sum: null}; })();
-let sumJob = null, sumShown = "", sumData = null;    // 진행 중인 요약 요청 · 화면에 띄운 요약
-let convEpoch = 0;                                  // '언어 선택'을 누를 때마다 증가: 그 전에 시작된 통역은 다음 환자 기록에 넣지 않음
-function saveConv(){ try { sessionStorage.setItem("ptt.conv", JSON.stringify(conv)); } catch {} updSumBtn(); }
-function updSumBtn(){ $("btnSum").classList.toggle("empty", !conv.turns.length); }
-function newConvIfNeeded(){
+/* ── 환자별 대화 기록과 진료 요약 ──
+   '신규 환자'를 누르면 지금 환자의 대화를 이전 환자 기록으로 옮기고(최대 100명, 넘으면 가장 오래된 것부터 지움) 언어 선택 화면으로.
+   '이전 환자'를 누르면 기록 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화.
+   1시간 넘게 통역이 없었으면 다른 환자로 보고 자동으로 옮김.
+   기록은 이 휴대폰(localStorage)에만 저장 → 앱을 닫았다 열어도 남음 */
+const CONV_GAP = 60 * 60 * 1000, HIST_MAX = 100;
+const readJSON = (st, k) => { try { return JSON.parse(st.getItem(k) || "null"); } catch { return null; } };
+const newConv = () => ({turns: [], sum: null});
+let conv = (() => { const c = readJSON(localStorage, "ptt.conv") || readJSON(sessionStorage, "ptt.conv"); return c && Array.isArray(c.turns) ? {turns: c.turns, sum: c.sum || null} : newConv(); })();
+let recs = (() => { const h = readJSON(localStorage, "ptt.recs"); return Array.isArray(h) ? h.filter(e => e && e.id && Array.isArray(e.turns)).slice(0, HIST_MAX) : []; })();
+let convEpoch = 0;                                  // '신규 환자'를 누를 때마다 증가: 그 전에 시작된 통역은 새 환자 기록에 넣지 않음
+let sumView = "now", sumEntry = null, sumShown = "", sumData = null;
+const sumJobs = new Map();                          // 진행 중인 요약 요청 (같은 대화를 두 번 요청하지 않게)
+function saveConv(){ try { localStorage.setItem("ptt.conv", JSON.stringify(conv)); sessionStorage.removeItem("ptt.conv"); } catch {} updSumBtn(); }
+function saveHist(){                                // 저장 공간이 모자라면 오래된 기록의 대화 원문부터 비우고(요약은 남김), 그래도 모자라면 가장 오래된 기록부터 지움
+  for (let k = 0; k < 2 * HIST_MAX + 2; k++) {
+    try { localStorage.setItem("ptt.recs", JSON.stringify(recs)); updSumBtn(); return true; }
+    catch {
+      const old = [...recs].reverse().find(e => e.sum && e.turns.length);
+      if (old) old.turns = []; else if (recs.length) recs.pop(); else break;
+    }
+  }
+  updSumBtn(); return false;
+}
+function updSumBtn(){ $("btnPrev").classList.toggle("empty", !conv.turns.length && !recs.length); }
+const convLang = turns => { for (let i = turns.length - 1; i >= 0; i--) { const t = turns[i], c = t.who === "doctor" ? t.d : t.s; if (BYCODE[c]) return c; } return ""; };
+const convKey = (turns, p) => `${turns[0]?.t || 0}|${turns.length}|${p}|${turns[turns.length - 1]?.t || 0}`;
+function getSummary(turns, p, key, force){         // 요약 받기 (같은 대화의 요청이 진행 중이면 그 결과를 같이 씀)
+  if (force || !sumJobs.has(key)) {
+    const pr = summarize(turns, p), done = () => { if (sumJobs.get(key) === pr) sumJobs.delete(key); };
+    pr.then(done, done); sumJobs.set(key, pr);
+  }
+  return sumJobs.get(key);
+}
+function fillEntry(e, force){                       // 이전 기록의 요약을 만들어 저장
+  if (!e.turns.length) return Promise.reject(new Error("원문 없음"));
+  const key = convKey(e.turns, e.p);
+  return getSummary(e.turns, e.p, key, force).then(r => {
+    const cur = recs.find(x => x.id === e.id);
+    if (cur) { cur.sum = {key, ko: r.ko, pt: r.pt}; saveHist(); if (sumView === "list" && isOpen()) showList(); }
+    return r;
+  });
+}
+function archiveConv(){                             // 지금 환자의 대화를 이전 기록 맨 앞으로
+  const turns = conv.turns;
+  if (turns.length) {
+    const p = convLang(turns) || (BYCODE[langCode] ? langCode : ""), key = convKey(turns, p);
+    const e = {id: `${turns[0].t}-${Math.random().toString(36).slice(2, 7)}`, start: turns[0].t, end: turns[turns.length - 1].t, p, n: turns.length, turns, sum: conv.sum?.key === key ? conv.sum : null};
+    recs.unshift(e); if (recs.length > HIST_MAX) recs.length = HIST_MAX;
+    saveHist();
+    if (!e.sum) fillEntry(e).catch(() => {});      // 요약이 아직 없으면 뒤에서 만들어 둠 (실패하면 기록을 열 때 다시)
+  }
+  conv = newConv(); saveConv();
+}
+function newConvIfNeeded(){                         // 1시간 넘게 통역이 없었으면 다른 환자로 봄
   const last = conv.turns[conv.turns.length - 1];
-  if (conv.closed || (last && Date.now() - last.t > CONV_GAP)) { conv = {turns: [], closed: false, sum: null}; sumJob = null; saveConv(); }
+  if (last && Date.now() - last.t > CONV_GAP) archiveConv();
 }
 function logTurn(src, dst, s, d){                   // 통역 한 번: 원래 말(src, s 언어)과 번역(dst, d 언어)
   if (!src || !dst) return;
@@ -1635,20 +1699,15 @@ function logTurn(src, dst, s, d){                   // 통역 한 번: 원래 �
   conv.turns.push({t: Date.now(), who: s === "ko" ? "doctor" : "patient", s: s || "", d: d || "", src, dst});
   conv.sum = null; saveConv();                      // 대화가 늘었으니 요약은 다시 만들어야 함
 }
-// 언어 선택: 처음 화면(가운데 언어 목록)으로. 지금 환자와의 대화는 여기서 마무리
-$("btnLang").onclick = () => {
+// 신규 환자: 지금 환자의 대화를 이전 환자 기록으로 옮기고(요약은 뒤에서 만들어 둠) 언어 선택 화면(가운데 언어 목록)으로
+$("btnNew").onclick = () => {
   if (state === "PREP" || state === "LISTEN" || state === "POSTROLL") return;   // 녹음 중에는 무시
   if (state === "WORK" || state === "SPEAK") stopAll();                           // 번역·읽기 중이면 멈춤
-  if (conv.turns.length && !conv.closed) { conv.closed = true; saveConv(); }
-  convEpoch++; uttN++; lastAudio = null;            // 다시 듣기도 다음 환자에게 넘기지 않음 (멈춘 통역이 뒤늦게 끝나도)
+  archiveConv();
+  convEpoch++; uttN++; lastAudio = null;            // 멈춘 통역이 뒤늦게 끝나도 새 환자 기록·다시 듣기에 넣지 않음
   if (!selectLang("auto")) return;
   show("", ""); setState("IDLE");
 };
-// 요약할 환자 언어: 가장 최근 통역의 외국어 쪽 (중간에 언어를 바꿨으면 바꾼 언어). 없으면 지금 고른 언어
-function sumLang(){
-  for (let i = conv.turns.length - 1; i >= 0; i--) { const t = conv.turns[i], c = t.who === "doctor" ? t.d : t.s; if (BYCODE[c]) return c; }
-  return BYCODE[langCode] ? langCode : "";
-}
 const RTL = new Set(["ar", "fa", "ur", "ps", "he"]);
 const hm = t => new Date(t).toLocaleTimeString("ko-KR", {hour: "numeric", minute: "2-digit"});
 function parseSum(txt){
@@ -1705,56 +1764,118 @@ function sumSection(title, groups, lang){
   }
   return sec;
 }
-function sumMsg(lines){                             // 안내 문구 (글자로만 넣음)
+const isOpen = () => $("sumSheet").classList.contains("show");
+const day = t => { const d = new Date(t), o = {month: "long", day: "numeric", weekday: "short"}; if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric"; return d.toLocaleDateString("ko-KR", o); };
+const span = (a, b) => { const x = hm(a), y = hm(b); return x === y ? x : `${x} ~ ${y}`; };
+const lname = p => p && BYCODE[p] ? BYCODE[p][3] : "언어 모름";
+function sumMsg(lines, retry){                      // 안내 문구 (글자로만 넣음). retry: '다시 요약' 버튼
   const d = document.createElement("div"); d.className = "sumMsg";
   lines.forEach((t, i) => { if (i) d.appendChild(document.createElement("br")); d.appendChild(document.createTextNode(t)); });
+  if (retry) { const b = document.createElement("button"); b.type = "button"; b.className = "again"; b.textContent = "다시 요약"; b.onclick = retry; d.appendChild(b); }
   $("sumBody").textContent = ""; $("sumBody").appendChild(d);
 }
-function renderSum(sum, p){
+// 이전 환자 창: 목록(날짜·시간·언어) → 한 명을 누르면 요약 → 끝의 '원문 보기'로 실제 대화
+// 진행 중인 지금 환자도 맨 위에 '진행 중'으로 보여 줌 (환자가 나가기 전에 요약을 보여 줄 수 있게)
+let showN = 0;
+const nowItem = () => { const t = conv.turns; if (!t.length) return null;
+  return {id: "now", now: true, turns: t.slice(), start: t[0].t, end: t[t.length - 1].t, n: t.length, p: convLang(t) || (BYCODE[langCode] ? langCode : "")}; };
+const itemSum = it => it.now ? (conv.sum?.key === convKey(it.turns, it.p) ? conv.sum : null) : it.sum;
+function modeBtn(label, fn){ const b = document.createElement("button"); b.type = "button"; b.className = "more"; b.textContent = label; b.onclick = fn; return b; }
+function note(text){ const p = document.createElement("p"); p.className = "sumNote"; p.textContent = text; return p; }
+function renderSum(sum, it){
   const body = $("sumBody"); body.textContent = ""; body.appendChild(sumSection("한국어 · 진료 기록용", sum.ko, "ko"));
-  if (p && sum.pt?.length) body.appendChild(sumSection(`${BYCODE[p][2]} · ${BYCODE[p][3]}`, sum.pt, p));
-  sumData = {sum, p}; $("sumCopy").disabled = false; $("sumRedo").disabled = false;
+  if (it.p && sum.pt?.length) body.appendChild(sumSection(`${BYCODE[it.p][2]} · ${BYCODE[it.p][3]}`, sum.pt, it.p));
+  body.appendChild(it.turns.length ? modeBtn("원문 보기", () => showItem(it, "raw")) : note("대화 원문은 저장 공간이 모자라 지웠습니다"));
+  sumData = {kind: "sum", sum, p: it.p}; $("sumCopy").disabled = false;
+}
+function renderRaw(it){                              // 원문: 시간·말한 사람 / 원래 말 / 번역(흐리게)
+  const body = $("sumBody"); body.textContent = "";
+  const sec = document.createElement("section"); sec.className = "sumSec raw";
+  const h = document.createElement("h3"); h.textContent = `원문 · 대화 ${it.turns.length}개`; sec.appendChild(h);
+  for (const t of it.turns) {
+    const d = document.createElement("div"); d.className = "turn " + (t.who === "doctor" ? "doctor" : "patient");
+    const w = document.createElement("div"); w.className = "who"; w.textContent = `${hm(t.t)} · ${t.who === "doctor" ? "의사" : "환자"}`;
+    const a = document.createElement("div"); a.className = "src"; a.lang = BCP[t.s] || t.s || ""; a.dir = "auto"; a.textContent = t.src;
+    const b = document.createElement("div"); b.className = "dst"; b.lang = BCP[t.d] || t.d || ""; b.dir = "auto"; b.textContent = t.dst;
+    d.append(w, a, b); sec.appendChild(d);
+  }
+  body.appendChild(sec); body.appendChild(modeBtn("요약 보기", () => showItem(it, "sum")));
+  sumData = {kind: "raw", it}; $("sumCopy").disabled = false;
 }
 const sumErr = e => { const m = String(e?.message || "");
   return /^401/.test(m) ? "API key 오류 · ⚙ 설정에서 key를 확인하세요" : /^429/.test(m) ? "사용 한도 초과 · OpenAI 결제/한도를 확인하세요"
     : e?.name === "AbortError" || /abort/i.test(m) ? "응답이 너무 늦습니다 · 다시 요약을 눌러 주세요" : /^5\d\d/.test(m) ? "OpenAI 서버 오류 · 잠시 뒤 다시 요약을 눌러 주세요"
     : /failed to fetch|load failed|network/i.test(m) ? "인터넷 연결을 확인하세요" : m === "형식" ? "요약 형식이 맞지 않습니다 · 다시 요약을 눌러 주세요" : "오류: " + m.slice(0, 80); };
-async function showSummary(force){
-  const c = conv, turns = c.turns.slice(), n = turns.length, p = sumLang(), key = `${n}|${p}|${turns[n - 1]?.t || 0}`;
-  sumShown = key; sumData = null;
-  const t0 = n ? hm(turns[0].t) : "", t1 = n ? hm(turns[n - 1].t) : "";
-  $("sumMeta").textContent = n ? `${c.closed ? "직전 환자 · " : ""}대화 ${n}개 · ${t0 === t1 ? t0 : t0 + " ~ " + t1}${p ? " · " + BYCODE[p][3] : ""}` : "";
-  $("sumCopy").disabled = true; $("sumRedo").disabled = !n;
-  if (!n) { sumMsg(["아직 요약할 대화가 없습니다", "통역을 한 뒤에 눌러 주세요"]); return; }
-  if (!force && c.sum?.key === key) { renderSum(c.sum, p); return; }
-  sumMsg([`요약하는 중… (대화 ${n}개)`]);
-  if (force || sumJob?.key !== key) sumJob = {key, promise: summarize(turns, p)};
-  const job = sumJob;
-  try {
-    const r = await job.promise;
-    if (sumJob === job) sumJob = null;
-    if (c.turns.length === n) { c.sum = {key, ko: r.ko, pt: r.pt}; if (c === conv) saveConv(); }   // 그사이 대화가 늘지 않았으면 저장
-    if (sumShown === key && $("sumSheet").classList.contains("show")) renderSum(r, p);
-  } catch (e) {
-    if (sumJob === job) sumJob = null;
-    if (sumShown === key && $("sumSheet").classList.contains("show")) { sumMsg(["요약하지 못했습니다", sumErr(e)]); $("sumRedo").disabled = false; }
+function setBtns(ids){ for (const id of ["sumBack", "sumCopy", "sumRedo", "sumDel", "sumDelAll", "sumDone"]) $(id).hidden = !ids.includes(id); }
+function disarm(){ for (const [id, label] of [["sumDel", "삭제"], ["sumDelAll", "모두 삭제"]]) { const b = $(id); clearTimeout(b._t); b.dataset.arm = ""; b.classList.remove("warn"); b.textContent = label; } }
+function armTap(b, label, fn){                      // 지우기는 두 번 눌러야 (실수 방지)
+  if (b.dataset.arm === "1") { disarm(); fn(); return; }
+  disarm(); b.dataset.arm = "1"; b.classList.add("warn"); b.textContent = "다시 눌러 삭제";
+  b._t = setTimeout(() => { b.dataset.arm = ""; b.classList.remove("warn"); b.textContent = label; }, 3000);
+}
+function setView(v, it){
+  sumView = v; sumEntry = it || null; sumData = null; sumShown = ""; disarm();
+  $("sumCopy").disabled = true;
+  if (v === "list") { setBtns(recs.length ? ["sumDelAll", "sumDone"] : ["sumDone"]); showList(); }
+  else { setBtns(it.now ? ["sumBack", "sumCopy", "sumRedo"] : ["sumBack", "sumCopy", "sumDel"]); $("sumRedo").disabled = false; showItem(it, "sum"); }
+  $("sumSheet").scrollTop = 0;
+}
+function showList(){
+  const now = nowItem();
+  $("sumMeta").textContent = recs.length ? `이전 환자 ${recs.length}명 · 이 휴대폰에만 저장 (최대 ${HIST_MAX}명)` : now ? "이전 환자 기록은 아직 없습니다" : "";
+  if (!now && !recs.length) { sumMsg(["저장된 기록이 없습니다", "진료가 끝나고 '신규 환자'를 누르면 그 환자의 기록이 여기에 저장됩니다"]); return; }
+  const box = document.createElement("div"); box.className = "recs";
+  for (const it of [now, ...recs].filter(Boolean)) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "hrow" + (it.now ? " now" : ""); b.dataset.id = it.id;
+    const a = document.createElement("span"); a.className = "h1"; a.textContent = `${day(it.start)} ${hm(it.start)} · ${lname(it.p)}`;
+    const z = document.createElement("span"); z.className = "h2";
+    if (it.now) { const g = document.createElement("span"); g.className = "badge"; g.textContent = "진행 중"; z.appendChild(g); }   // 둘째 줄 앞에: 줄 높이가 다른 줄과 같게
+    z.appendChild(document.createTextNode(`대화 ${it.n}개 · ${itemSum(it)?.ko?.[0]?.items?.[0] || (it.turns.length && sumJobs.has(convKey(it.turns, it.p)) ? "요약하는 중…" : "누르면 요약합니다")}`));
+    b.append(a, z); box.appendChild(b);
   }
+  $("sumBody").textContent = ""; $("sumBody").appendChild(box);
+}
+async function showItem(it, mode, force){           // mode: "sum" 요약 · "raw" 원문
+  const tag = sumShown = `${it.id}:${mode}:${++showN}`;
+  $("sumMeta").textContent = `${day(it.start)} ${span(it.start, it.end)} · 대화 ${it.n}개${it.p ? " · " + lname(it.p) : ""}${it.now ? " · 진행 중" : ""}`;
+  $("sumCopy").disabled = true; sumData = null; $("sumSheet").scrollTop = 0;
+  if (mode === "raw") { renderRaw(it); return; }
+  const cached = itemSum(it);
+  if (!force && cached) { renderSum(cached, it); return; }
+  if (!it.turns.length) { sumMsg(["요약이 없습니다", "저장 공간이 모자라 대화 원문을 지웠습니다"]); return; }
+  sumMsg([`요약하는 중… (대화 ${it.n}개)`]);
+  try {
+    const r = it.now ? await nowSummary(it, force) : await fillEntry(it, force);
+    if (sumShown === tag && isOpen()) renderSum(r, it);
+  } catch (err) { if (sumShown === tag && isOpen()) sumMsg(["요약하지 못했습니다", sumErr(err)], () => showItem(it, "sum", true)); }
+}
+function nowSummary(it, force){                     // 진행 중인 환자의 요약 (그사이 대화가 늘지 않았으면 저장)
+  const key = convKey(it.turns, it.p);
+  return getSummary(it.turns, it.p, key, force).then(r => { if (convKey(conv.turns, it.p) === key) { conv.sum = {key, ko: r.ko, pt: r.pt}; saveConv(); } return r; });
 }
 function sumText({sum, p}){                        // 복사용 글: 항목별 목록
   const part = (title, groups) => [title, ...groups.map(g => `■ ${g.h}\n${g.items.map(x => "- " + x).join("\n")}`)].join("\n");
   return [part(`[진료 요약] ${$("sumMeta").textContent}`, sum.ko), p && sum.pt?.length ? part(`[${BYCODE[p][2]} · ${BYCODE[p][3]}]`, sum.pt) : ""].filter(Boolean).join("\n\n");
 }
-$("btnSum").onclick = () => { $("sumSheet").classList.add("show"); showSummary(false); };
-$("sumRedo").onclick = () => showSummary(true);
-$("sumClose").onclick = $("sumDone").onclick = () => $("sumSheet").classList.remove("show");
-$("sumSheet").addEventListener("click", e => { if (e.target === $("sumSheet")) $("sumSheet").classList.remove("show"); });   // 바깥을 누르면 닫기
+function rawText(it){                               // 복사용 글: 대화 원문
+  return [`[대화 원문] ${$("sumMeta").textContent}`, ...it.turns.map(t => `${hm(t.t)} ${t.who === "doctor" ? "의사" : "환자"}: ${t.src}\n  → ${t.dst}`)].join("\n");
+}
+$("btnPrev").onclick = () => { $("sumSheet").classList.add("show"); setView("list"); };
+$("sumBack").onclick = () => setView("list");
+$("sumBody").addEventListener("click", ev => { const r = ev.target.closest(".hrow"); if (!r) return; const it = r.dataset.id === "now" ? nowItem() : recs.find(x => x.id === r.dataset.id); if (it) setView("item", it); });
+$("sumRedo").onclick = () => { if (sumEntry?.now) showItem(sumEntry, "sum", true); };
+$("sumDel").onclick = () => armTap($("sumDel"), "삭제", () => { const id = sumEntry?.id; recs = recs.filter(x => x.id !== id); saveHist(); setView("list"); });
+$("sumDelAll").onclick = () => armTap($("sumDelAll"), "모두 삭제", () => { recs = []; saveHist(); setView("list"); });
+$("sumClose").onclick = $("sumDone").onclick = () => { disarm(); $("sumSheet").classList.remove("show"); };
+$("sumSheet").addEventListener("click", e => { if (e.target === $("sumSheet")) { disarm(); $("sumSheet").classList.remove("show"); } });   // 바깥을 누르면 닫기
 $("sumCopy").onclick = async () => {
   if (!sumData) return;
-  const txt = sumText(sumData); let ok = false;
+  const txt = sumData.kind === "raw" ? rawText(sumData.it) : sumText(sumData); let ok = false;
   try { await navigator.clipboard.writeText(txt); ok = true; } catch {}
   if (!ok) { try { const ta = Object.assign(document.createElement("textarea"), {value: txt}); ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); } catch {} }
   const b = $("sumCopy"); b.textContent = ok ? "복사했습니다" : "복사하지 못했습니다"; setTimeout(() => { b.textContent = "복사"; }, 1500);
 };
+newConvIfNeeded();                                  // 앱을 다시 열었을 때 1시간 넘게 지난 대화는 이전 기록으로
 updSumBtn();
 
 function fillSheet(){ $("key").value = cfg.key; $("mStt").value = cfg.stt; $("mMt").value = cfg.mt; $("mTts").value = cfg.tts; $("always").checked = cfg.always; $("live").checked = cfg.live !== false; }
@@ -1847,7 +1968,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v47";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v49";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
