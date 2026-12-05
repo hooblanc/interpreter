@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=50">
+<link rel="manifest" href="manifest.webmanifest?v=51">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -42,6 +42,8 @@ html.ios-app #top{height:52px;padding-top:0}
 #langGrid .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #langGrid button{min-height:58px;border:1px solid #334155;border-radius:14px;background:#1e293b;color:#f8fafc;font:inherit;font-size:17px;font-weight:600;padding:6px 4px;line-height:1.2}
 #langGrid button small{display:block;font-size:11px;font-weight:400;color:var(--mute);margin-top:2px}
+#langGrid button .fl{display:block;font-size:26px;line-height:30px;margin-bottom:3px;letter-spacing:2px}   /* 국기: 환자가 먼저 눈으로 찾는 곳 */
+@media (max-width:340px){ #langGrid button{font-size:15px} }   /* 아주 좁은 화면: Українська 같은 긴 낱말이 버튼 밖으로 나가지 않게 */
 .text{flex:1;min-height:0;padding-bottom:46px;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:6px}
 .main{font-size:clamp(24px,7vw,38px);font-weight:700;line-height:1.25;-webkit-user-select:text;user-select:text}
 .main.left{font-size:clamp(44px,14vw,64px);font-variant-numeric:tabular-nums}   /* 녹음 남은 시간: 멀리서도 보이게 크게 (가운데 영역 크기는 고정이라 다른 곳은 움직이지 않음) */
@@ -146,7 +148,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v50</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v51</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -337,6 +339,13 @@ const T = {SR:16000, PRE:0.30, POST:0.20, MIN:0.35, TAP2:0.60, MAX:60, WARN:10};
 const DEF = {stt:"gpt-transcribe", mt:"gpt-6-luna", tts:"gpt-realtime-2.1-mini"};   // 음성 출력: GPT Realtime (gpt-4o-mini-tts 후속)
 const RETIRED = {"gpt-4o-mini-transcribe":"stt", "gpt-4o-transcribe":"stt", "whisper-1":"stt", "gpt-4o-mini":"mt", "gpt-4o-mini-tts":"tts", "tts-1":"tts"};
 const BCP = Object.fromEntries([["ko","ko-KR"], ...LANGS.map(l => [l[0], l[5]])]);
+// 언어별 국기 (언어 목록에서 빨리 찾게). 여러 나라에서 쓰는 언어는 대표 국기 두 개.
+// 아랍어는 쓰는 나라가 20개가 넘어 한 나라를 고르기 어려워 지구본으로 둠
+const FLAG = {vi:"VN", th:"TH", tl:"PH", id:"ID", ms:"MY", km:"KH", my:"MM", lo:"LA", ne:"NP", hi:"IN", bn:"BD", ur:"PK", si:"LK", ta:"IN LK", pa:"IN",
+  uz:"UZ", kk:"KZ", ky:"KG", tg:"TJ", ru:"RU", uk:"UA", mn:"MN", zh:"CN", ja:"JP", ar:"", fa:"IR", ps:"AF", tr:"TR", he:"IL", sw:"KE TZ", am:"ET",
+  en:"US GB", fr:"FR", es:"ES MX", pt:"BR PT", de:"DE", it:"IT", nl:"NL", pl:"PL", ro:"RO"};
+const flagOf = c => !BYCODE[c] ? "" : (FLAG[c] || "").split(" ").filter(Boolean).map(cc => String.fromCodePoint(...[...cc].map(ch => 0x1F1A5 + ch.charCodeAt(0)))).join("") || "\u{1F310}";
+const noFlag = t => String(t).replace(/[\u{1F1E6}-\u{1F1FF}\u{1F310}]+ ?/gu, "");   // 복사할 글에서는 국기를 뺌 (컴퓨터 차트 프로그램에서는 글자로 깨져 보일 수 있음)
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -389,7 +398,7 @@ function renderLangs(){
   const l = L(langCode);
   $("pLabel").textContent = "환자 말하기";
   $("pLangName").textContent = l[4];
-  langLabel = langCode === "auto" ? "환자 언어: 자동 감지 · 아래에서 고르거나 말씀하게 하세요" : `환자 언어: ${l[2]} (${l[3]})`;
+  langLabel = langCode === "auto" ? "환자 언어: 자동 감지 · 아래에서 고르거나 말씀하게 하세요" : `환자 언어: ${flagOf(langCode)} ${l[2]} (${l[3]})`;
   if (state === "IDLE" && !$("status").classList.contains("busy")) $("status").textContent = langLabel;
   if (typeof updateGrid === "function") { $("langGrid").innerHTML = ""; updateGrid(); }
 }
@@ -397,7 +406,7 @@ const GRID_FIRST = ["vi","th","zh","uz","ne","id","km","my","tl","en","ru","mn",
 function renderGrid(){
   const order = [...new Set([...recent, ...GRID_FIRST, ...LANGS.map(l => l[0])])].filter(c => BYCODE[c]);
   $("langGrid").innerHTML = `<h3>Tap your language · 请选择语言 · ภาษาของคุณ<small>환자가 자기 나라 말을 누르거나, 환자 말하기 버튼을 누르고 말씀하게 하세요</small></h3><div class="g">${
-    order.map(c => `<button type="button" data-c="${c}" dir="auto">${BYCODE[c][2]}<small>${BYCODE[c][3]}</small></button>`).join("")}</div>`;
+    order.map(c => `<button type="button" data-c="${c}" dir="auto"><span class="fl" aria-hidden="true">${flagOf(c)}</span>${BYCODE[c][2]}<small>${BYCODE[c][3]}</small></button>`).join("")}</div>`;
 }
 function updateGrid(){
   const show = langCode === "auto" && !["PREP","LISTEN","POSTROLL","WORK","SPEAK"].includes(state);
@@ -408,7 +417,7 @@ $("langGrid").addEventListener("click", e => {
   const b = e.target.closest("button[data-c]"); if (!b) return;
   wakeAudio(); if (!selectLang(b.dataset.c)) return;
   newConvIfNeeded();                               // 1시간 넘게 통역이 없었으면 여기서부터 새 환자
-  setState("IDLE", `환자 언어: ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`); hintAfterSelect();
+  setState("IDLE", `환자 언어: ${flagOf(b.dataset.c)} ${BYCODE[b.dataset.c][2]} (${BYCODE[b.dataset.c][3]})`); hintAfterSelect();
 });
 function selectLang(c){
   if (!L(c)[0] || (!BYCODE[c] && c !== "auto") || !(state === "IDLE" || state === "SPEAK" || state === "ERR")) { renderLangs(); return false; }
@@ -1777,6 +1786,7 @@ const isOpen = () => $("sumSheet").classList.contains("show");
 const day = t => { const d = new Date(t), o = {month: "long", day: "numeric", weekday: "short"}; if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric"; return d.toLocaleDateString("ko-KR", o); };
 const span = (a, b) => { const x = hm(a), y = hm(b); return x === y ? x : `${x} ~ ${y}`; };
 const lname = p => p && BYCODE[p] ? BYCODE[p][3] : "언어 모름";
+const fname = p => p && BYCODE[p] ? `${flagOf(p)} ${BYCODE[p][3]}` : "언어 모름";   // 국기 + 언어 이름
 function sumMsg(lines, retry){                      // 안내 문구 (글자로만 넣음). retry: '다시 요약' 버튼
   const d = document.createElement("div"); d.className = "sumMsg";
   lines.forEach((t, i) => { if (i) d.appendChild(document.createElement("br")); d.appendChild(document.createTextNode(t)); });
@@ -1793,7 +1803,7 @@ function modeBtn(label, fn){ const b = document.createElement("button"); b.type 
 function note(text){ const p = document.createElement("p"); p.className = "sumNote"; p.textContent = text; return p; }
 function renderSum(sum, it){
   const body = $("sumBody"); body.textContent = ""; body.appendChild(sumSection("한국어 · 진료 기록용", sum.ko, "ko"));
-  if (it.p && sum.pt?.length) body.appendChild(sumSection(`${BYCODE[it.p][2]} · ${BYCODE[it.p][3]}`, sum.pt, it.p));
+  if (it.p && sum.pt?.length) body.appendChild(sumSection(`${flagOf(it.p)} ${BYCODE[it.p][2]} · ${BYCODE[it.p][3]}`, sum.pt, it.p));
   body.appendChild(it.turns.length ? modeBtn("원문 보기", () => showItem(it, "raw")) : note("대화 원문은 저장 공간이 모자라 지웠습니다"));
   sumData = {kind: "sum", sum, p: it.p}; $("sumCopy").disabled = false;
 }
@@ -1836,7 +1846,7 @@ function showList(){
   const box = document.createElement("div"); box.className = "recs";
   for (const it of [now, ...recs].filter(Boolean)) {
     const b = document.createElement("button"); b.type = "button"; b.className = "hrow" + (it.now ? " now" : ""); b.dataset.id = it.id;
-    const a = document.createElement("span"); a.className = "h1"; a.textContent = `${day(it.start)} ${hm(it.start)} · ${lname(it.p)}`;
+    const a = document.createElement("span"); a.className = "h1"; a.textContent = `${day(it.start)} ${hm(it.start)} · ${fname(it.p)}`;
     const z = document.createElement("span"); z.className = "h2";
     if (it.now) { const g = document.createElement("span"); g.className = "badge"; g.textContent = "진행 중"; z.appendChild(g); }   // 둘째 줄 앞에: 줄 높이가 다른 줄과 같게
     z.appendChild(document.createTextNode(`대화 ${it.n}개 · ${itemSum(it)?.ko?.[0]?.items?.[0] || (it.turns.length && sumJobs.has(convKey(it.turns, it.p)) ? "요약하는 중…" : "누르면 요약합니다")}`));
@@ -1846,7 +1856,7 @@ function showList(){
 }
 async function showItem(it, mode, force){           // mode: "sum" 요약 · "raw" 원문
   const tag = sumShown = `${it.id}:${mode}:${++showN}`;
-  $("sumMeta").textContent = `${day(it.start)} ${span(it.start, it.end)} · 대화 ${it.n}개${it.p ? " · " + lname(it.p) : ""}${it.now ? " · 진행 중" : ""}`;
+  $("sumMeta").textContent = `${day(it.start)} ${span(it.start, it.end)} · 대화 ${it.n}개${it.p ? " · " + fname(it.p) : ""}${it.now ? " · 진행 중" : ""}`;
   $("sumCopy").disabled = true; sumData = null; $("sumSheet").scrollTop = 0;
   if (mode === "raw") { renderRaw(it); return; }
   const cached = itemSum(it);
@@ -1879,7 +1889,7 @@ $("sumClose").onclick = $("sumDone").onclick = () => { disarm(); $("sumSheet").c
 $("sumSheet").addEventListener("click", e => { if (e.target === $("sumSheet")) { disarm(); $("sumSheet").classList.remove("show"); } });   // 바깥을 누르면 닫기
 $("sumCopy").onclick = async () => {
   if (!sumData) return;
-  const txt = sumData.kind === "raw" ? rawText(sumData.it) : sumText(sumData); let ok = false;
+  const txt = noFlag(sumData.kind === "raw" ? rawText(sumData.it) : sumText(sumData)); let ok = false;
   try { await navigator.clipboard.writeText(txt); ok = true; } catch {}
   if (!ok) { try { const ta = Object.assign(document.createElement("textarea"), {value: txt}); ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); } catch {} }
   const b = $("sumCopy"); b.textContent = ok ? "복사했습니다" : "복사하지 못했습니다"; setTimeout(() => { b.textContent = "복사"; }, 1500);
@@ -1977,7 +1987,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v50";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v51";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
