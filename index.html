@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="진료 통역">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest?v=53">
+<link rel="manifest" href="manifest.webmanifest?v=54">
 <style>
 :root{--bg:#0f172a;--panel:#111827;--ink:#f8fafc;--mute:#94a3b8;--doc:#1d4ed8;--pat:#c2410c;--rec:#dc2626;--work:#b45309;--ok:#15803d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -149,7 +149,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
 <div class="sheet" id="sheet">
   <div class="card">
     <h2>진료 통역</h2>
-    <p style="float:right;margin:0;font-size:12px;color:#64748b">v53</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
+    <p style="float:right;margin:0;font-size:12px;color:#64748b">v54</p><p>버튼을 누르는 동안 말씀하시고, 손을 떼면 번역해서 읽어 줍니다. API key는 이 휴대폰에만 저장됩니다.</p>
     <label for="key">OpenAI API key</label>
     <input type="password" id="key" autocomplete="off" placeholder="sk-...">
     <label for="mStt">음성 인식 모델</label><input type="text" id="mStt">
@@ -158,7 +158,7 @@ html.ios-app #sumSheet{padding-top:calc(env(safe-area-inset-top) + 36px)}
     <div class="row"><input type="checkbox" id="always"><label for="always" style="margin:0">마이크 대기 중에도 켜 두기 (버튼 반응이 빨라지고 첫마디가 잘리지 않음 · 번역 소리가 작거나 안 나면 끄세요)</label></div>
     <div class="row"><input type="checkbox" id="live"><label for="live" style="margin:0">실시간 인식 (말하는 동안 미리 인식해서 더 빠름 · 인식이 이상하면 끄세요)</label></div>
     <button class="go" id="btnTest" type="button" style="background:#334155">🔊 소리 테스트</button>
-    <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5;white-space:pre-line">최근 처리: 아직 없음</div>
+    <div id="perf" style="font-size:12px;color:#94a3b8;margin-top:10px;line-height:1.5;white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere">최근 처리: 아직 없음</div>
     <div class="err" id="err"></div>
     <button class="go" id="btnStart">저장하고 시작</button>
   </div>
@@ -552,6 +552,7 @@ async function press(w){
   }
   clearTimeout(reopenT); warm();                                          // 말하는 동안 서버 연결을 미리 준비
   if (state === "POSTROLL") finalize();
+  pressCut = state === "SPEAK";                     // 말하던 소리를 이 누름이 멈춤 (짧게 눌린 것이면 기록)
   hardStop(); gen++; leftBuzzed = false; cutByMax = false;   // 번역기가 말하던 중이면 누르는 즉시 멈추고 녹음
   const g = gen;
   if (state !== "PREP") shown = snapScreen();                        // 짧은 탭이면 되돌릴 화면
@@ -622,8 +623,10 @@ function release(w, auto){                          // auto: 시간 한도가 �
   postTimer = setTimeout(finalize, T.POST * 1000);
 }
 // 짧은 탭: 화면을 되돌리고 대기로 (말하던 소리는 누를 때 이미 멈춤). 0.6초 안에 두 번 탭하면 다시 듣기
+let pressCut = false;
 function shortTap(){
   const t = now();
+  if (pressCut) { pressCut = false; vlogAdd("말하기 버튼이 짧게 눌려 음성이 멈춤"); }
   chunks = null; ls.cancel(); restoreScreen(shown);
   if (!cfg.always) closeMic();
   if (t - lastTap < T.TAP2 && lastAudio && !lastAudio.partial){ lastTap = 0; setState("IDLE"); replay(); }
@@ -1100,6 +1103,18 @@ const secs = (a, b) => (b - a).toFixed(1);
 let lastRun = {};
 const jget = (k, d) => { try { const v = JSON.parse(store.get(k, "null")); return v ?? d; } catch { return d; } };
 let hist = jget("hist", []); if (!Array.isArray(hist)) hist = [];
+// 음성 문제 기록 (설정 화면 아래에 최근 5개): 말하던 소리가 중간에 끝났거나 대체 음성으로 바뀐 때·연결이 흔들린 때·버튼으로 멈춘 때.
+// 진료 중 '음성이 끊겼다'고 하시면 원인을 알 수 있게 휴대폰에만 최근 10개를 남김 (말한 내용은 남기지 않음)
+let vlog = jget("vlog", []); if (!Array.isArray(vlog)) vlog = [];
+function vlogAdd(what, sec){                         // sec: 말하기 시작부터 몇 초째였는지 (없으면 지금 말하는 중일 때만 계산)
+  try {
+    if (sec == null && rt.sayAt && rt.speaking) sec = (performance.now() - rt.sayAt) / 1000;
+    vlog.unshift({t: Date.now(), l: rt.lang || "", w: String(what).slice(0, 70), s: sec == null ? null : +sec.toFixed(1)});
+    if (vlog.length > 10) vlog.length = 10;
+    store.set("vlog", JSON.stringify(vlog)); updPerf();
+  } catch {}
+}
+const vlogLine = v => { const d = new Date(v.t); return `· ${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString("ko-KR", {hour: "numeric", minute: "2-digit"})} ${v.l === "ko" ? "한국어" : BYCODE[v.l]?.[3] || ""} · ${v.w}${v.s != null ? ` (말하기 시작 후 ${v.s}초)` : ""}`; };
 const AB_NEW = () => ({live: [], file: [], verdict: "", n: 0});
 let ab = jget("ab", null); if (!ab || !Array.isArray(ab.live) || !Array.isArray(ab.file)) ab = AB_NEW();
 const AB_NEED = 8, AB_GAP = 0.3;                 // 각 8번씩 모이면 판정, 0.3초 이상 빨라야 실시간 유지
@@ -1132,6 +1147,7 @@ function updPerf(){
     lines.push(`최근 ${hist.length}번 평균: ${parts.filter(Boolean).join(" · ")}`);
   }
   lines.push(abLine());
+  if (vlog.length) lines.push("음성 문제 기록 (최근 순):\n" + vlog.slice(0, 5).map(vlogLine).join("\n"));
   if ($("perf")) $("perf").textContent = lines.filter(Boolean).join("\n");
   if (t.stt) $("diag").textContent = runLine(t, false);
 }
@@ -1164,7 +1180,7 @@ function abAdd(kind, sec){
 // GPT 음성이 번역문을 끝까지 들려주지 못했으면 그 이유 (→ 대체 음성으로 다시 읽음). 정상으로 끝났으면 ""
 function rtRedoWhy(){
   if (endWhy === "거부") return `GPT 음성 거부(${rt.refusedWhy})`;
-  if (!endWhy || endWhy === "server" || endWhy === "무음 2초") return "";
+  if (!endWhy || endWhy === "server" || /^무음/.test(endWhy)) return "";
   if (endWhy === "시간 초과" && rt.started) return "";      // 소리는 나왔고 끝 신호만 안 온 경우 → 다시 읽지 않음
   if (endWhy === "오류") return `GPT 음성 오류(${rt.errMsg || "?"})`;
   return `GPT 음성 ${endWhy}`;                             // 소리 없음 · 응답 failed/incomplete · 연결 끊김
@@ -1183,7 +1199,10 @@ async function sayPart(t, lang, g, note){
   await new Promise(res => play(a, g, res, onSound));
   if (g === gen && playedKind === "rt" && rt.extra && !run.rtNote) { run.rtNote = "GPT 음성이 번역문 뒤에 말을 덧붙임"; updPerf(); }
   const why = g === gen && playedKind === "rt" ? rtRedoWhy() : "";
+  const spoke = rt.endAt > rt.sayAt ? (rt.endAt - rt.sayAt) / 1000 : null;   // GPT 음성이 몇 초 말하다 끝났는지 (기록용)
+  if (g === gen && playedKind === "rt" && !why && endWhy && endWhy !== "server") vlogAdd(`끝 신호 없이 끝냄: ${endWhy}`, spoke);   // 서버 끝 신호 대신 비상 판단으로 끝남 (말이 잘렸을 수 있음)
   if (why) {                                          // GPT 음성이 거부·변경·실패 → 대체 음성으로 처음부터 다시 (그 통역의 남은 문장도)
+    vlogAdd(`${why} → 대체 음성으로 다시 읽음`, spoke);
     if (endWhy !== "거부") rt.halt();
     run.noRT = true; run.rtNote = `${why} → 대체 음성 준비 중`; rtFallbackNote = ""; updPerf();
     const b = await fallbackSpeech(t, lang);
@@ -1325,6 +1344,9 @@ const covered = (a, b, n = 2) => { const A = grams(a, n); if (!A.size) return 1;
 const similar = (h, T) => covered(h, T, 3) >= 0.25 || covered(h, T, 2) >= 0.5;
 // 끝 신호가 끝내 안 올 때를 위한 최대 재생 시간(ms): 글자 수로 넉넉하게. 중국어·일본어(한자·가나)는 한 글자를 더 오래 읽으므로 0.5초씩
 const readMax = t => { const s = String(t || ""), cjk = (s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length; return (6 + cjk * 0.5 + (s.length - cjk) * 0.3) * 1000; };
+const RT_QUIET = 6000;        // (비상용) 서버 끝 신호 없이 이만큼 조용하면 말이 끝난 것으로 봄
+const RT_DISC_GRACE = 5000;   // 연결이 흔들려도(disconnected) 이만큼은 다시 이어지길 기다림: 와이파이가 잠깐 끊겨도 말이 그대로 이어지게
+const noNum = s => s.replace(/\p{N}/gu, "");   // 읽는 내용 비교는 숫자를 빼고 (GPT 음성 글자는 숫자를 말로 적기도 함: 14 → fourteen)
 /* ── GPT 음성: Realtime API(WebRTC)에 연결해 두고, 번역문을 그대로 읽게 함 ── */
 const rt = {
   pc: null, dc: null, el: null, ready: null, onDone: null, timer: 0, speaking: false,
@@ -1348,9 +1370,21 @@ const rt = {
       let openT = 0, failOpen = () => {};
       const opened = new Promise((ok, no) => { failOpen = no; dc.onopen = () => { clearTimeout(openT); ok(); }; openT = setTimeout(() => no(new Error("연결 시간 초과")), 10000); });
       opened.catch(() => {});                                       // 앞 단계에서 실패하면 이 대기는 버림
-      // 끊김: 쓰던 연결이면 정리하고 새로 연결해 둠. 연결하는 중이면 10초를 기다리지 않고 바로 실패 처리
-      const lost = () => { if (this.pc === pc) this.revive("연결 끊김"); else failOpen(new Error("연결 끊김")); };
-      pc.onconnectionstatechange = () => { if (["failed","closed","disconnected"].includes(pc.connectionState)) lost(); };
+      // 끊김: 쓰던 연결이면 정리하고 새로 연결해 둠. 연결하는 중이면 10초를 기다리지 않고 바로 실패 처리.
+      // 쓰던 연결이 잠깐 흔들림(disconnected)은 5초까지 기다림: 다시 이어지면 읽던 말이 그대로 계속됨 (예전에는 바로 끊고 대체 음성으로 처음부터)
+      let discT = 0, discAt = 0;
+      const lost = () => { clearTimeout(discT); discT = 0; if (this.pc === pc) this.revive("연결 끊김"); else failOpen(new Error("연결 끊김")); };
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        if (st === "failed" || st === "closed") lost();
+        else if (st === "disconnected") {
+          if (this.pc !== pc) { lost(); return; }
+          if (!discT) { discAt = performance.now(); discT = setTimeout(() => { discT = 0; if (pc.connectionState !== "connected") lost(); }, RT_DISC_GRACE); }
+        } else if (st === "connected" && discT) {   // 다시 이어짐
+          clearTimeout(discT); discT = 0;
+          if (this.pc === pc && this.speaking) { this.lastLoud = performance.now(); vlogAdd(`연결 흔들림 ${((performance.now() - discAt) / 1000).toFixed(1)}초 (다시 이어짐)`); }
+        }
+      };
       dc.onclose = lost;
       await pc.setLocalDescription(await pc.createOffer());
       const session = {type: "realtime", model: cfg.tts, output_modalities: ["audio"],
@@ -1375,8 +1409,9 @@ const rt = {
     return p;
   },
   // 재생 끝은 서버의 output_audio_buffer.stopped 신호로 판단. 이 측정은 신호가 끝내 안 올 때를 위한 비상용:
-  // 소리가 났다가 2초 넘게 조용할 때, 또는 소리가 아예 시작되지 않았을 때만 끝냄
-  // (GPT 음성은 말소리를 재생보다 빨리 만들어 두므로 response.done 뒤에도 한참 말함 → 성급히 끝내면 말이 잘림)
+  // 소리가 났다가 6초 넘게 조용할 때, 또는 소리가 아예 시작되지 않았을 때만 끝냄
+  // (GPT 음성은 말소리를 재생보다 빨리 만들어 두므로 response.done 뒤에도 한참 말함 → 성급히 끝내면 말이 잘림.
+  //  예전 2초는 문장 사이 쉼·와이파이가 잠깐 끊긴 동안에도 끝내 버려 나머지 말이 들리지 않았음)
   watch(stream){
     try {
       if (!ctx) return;
@@ -1388,8 +1423,8 @@ const rt = {
         let sum = 0; for (const v of buf) sum += v * v;
         const loud = Math.sqrt(sum / buf.length) > 0.01, t = performance.now();
         if (loud) { this.lastLoud = t; this.heard = true; if (this.speaking && this.el && !this.el.muted) this.sounded(); }
-        if (this.speaking && this.genDone) {
-          if (this.heard && t - (this.lastLoud || 0) > 2000) this.finish("무음 2초");
+        if (this.speaking && this.genDone && this.pc?.connectionState !== "disconnected") {   // 연결이 흔들리는 중에는 판단하지 않음 (연결 처리에 맡김)
+          if (this.heard && t - (this.lastLoud || 0) > RT_QUIET) this.finish(`무음 ${RT_QUIET / 1000}초`);
           else if (!this.heard && !this.started && t - this.genDone > 2000) this.finish("소리 없음");
         }
       }, 100);
@@ -1404,14 +1439,14 @@ const rt = {
   say(text, lang, onDone, onSound){
     this.stop(); clearTimeout(this.idleMuteT); this.onDone = onDone; this.onSound = onSound || null; this.speaking = true; this.genDone = 0; this.heard = false;
     this.curResp = null; this.started = false;
-    this.target = normTx(text); this.tx = ""; this.txDone = false; this.verified = false; this.offCount = 0; this.refusedWhy = ""; this.extra = false;
-    this.mine = ++this.sent; this.sayAt = performance.now(); const at = this.sayAt;   // 이번 요청 번호 (서버 응답과 순서대로 짝지음)
+    this.target = normTx(text); this.tx = ""; this.txDone = false; this.verified = false; this.offCount = 0; this.chkLen = 0; this.refusedWhy = ""; this.extra = false;
+    this.mine = ++this.sent; this.sayAt = performance.now(); this.lang = lang; const at = this.sayAt;   // 이번 요청 번호 (서버 응답과 순서대로 짝지음)
     if (this.el) {
       // 소리는 GPT 음성이 번역문을 그대로 읽기 시작한 게 확인되면 켬 (거부·딴소리는 환자에게 들리지 않게).
-      // 앞 문장을 막 끝낸 경우엔 그 끝소리가 잘리지 않게 0.2초 뒤에 끔
+      // 앞 문장이 서버 끝 신호로 정상 종료된 직후면 끄지 않음: 폰에 아직 남은 앞 문장 끝소리(망 지연·재생 버퍼, 0.1~0.5초)가 잘리지 않게.
+      // (새 음성은 소리가 나오기 시작할 때 확인 전이면 그때 끔: output_audio_buffer.started. 예전에는 0.2초 뒤에 꺼서 끝소리가 잘렸음)
       clearTimeout(this.unmuteT); clearTimeout(this.muteT);
-      if (!this.el.muted && performance.now() - (this.endAt || 0) < 400) this.muteT = setTimeout(() => { if (this.speaking && !this.verified) this.el.muted = true; }, 200);
-      else this.el.muted = true;
+      if (!(this.endOk && !this.el.muted && performance.now() - (this.endAt || 0) < 1500)) this.el.muted = true;
       this.el.play().catch(() => {});
     }
     try {
@@ -1457,7 +1492,7 @@ const rt = {
       // 글자가 먼저 와서 확인됐으면 켬. 아직 글자가 하나도 없으면 첫마디가 잘리지 않게 바로 켬(뒤에 거부가 확인되면 그때 끊음).
       // 글자는 왔는데 판단 중이면 더 기다리지 않고 지금까지 온 글자로 바로 결정 (기다리는 동안은 소리가 꺼진 채 흘러가 첫마디가 잘림)
       if (this.verified || !this.tx) this.unmute();
-      else this.checkTx(false);
+      else { if (this.el) this.el.muted = true; this.checkTx(false); }   // 앞 문장 끝소리 때문에 켜 둔 경우에도, 확인 전인 새 음성은 들리지 않게
       if (this.speaking && !this.verified) { clearTimeout(this.unmuteT); this.unmuteT = setTimeout(() => { if (this.speaking && !this.verified) this.checkTx(false, true); }, 300); }
       return;
     }
@@ -1482,7 +1517,7 @@ const rt = {
   // 읽는 내용 확인: 시작이 번역문과 같으면 소리를 켜고, 다르면(거부·딴소리) 들리기 전에 끊음. 읽는 도중 달라져도 끊음
   checkTx(final, late){
     if (!this.speaking || !this.target) return;
-    const h = normTx(this.tx), T = this.target;
+    const h = noNum(normTx(this.tx)), T = noNum(this.target);   // 숫자는 빼고 비교 (숫자를 말로 읽고 적어도 '다른 말'로 보지 않게)
     if (!this.verified) {
       // late: 소리가 나온 지 0.3초가 지났는데 글자가 거의 없음 → 판단할 수 없으니 일단 들려줌 (거부면 뒤에서 확인되는 대로 끊음)
       if (h.length < Math.min(3, T.length) && !final) { if (late) this.pass(); return; }
@@ -1492,10 +1527,13 @@ const rt = {
       if (similar(h.slice(0, 16), T.slice(0, 30))) return this.pass();   // 거부·딴소리는 내용이 완전히 달라 거의 안 겹침. 숫자 읽기·가나/한자 차이는 허용
       return this.refuse("시작부터 번역문과 다름");
     }
-    // 읽는 도중: 최근 20글자가 번역문의 같은 부분과 크게 다르면(두 번 연속) 판단.
+    // 읽는 도중: 16글자마다 최근 24글자가 번역문의 같은 부분과 크게 다른지 보고, 두 번 연속 다르면 판단.
+    // (겹치지 않는 간격으로 봐야 숫자·단위를 말로 늘여 읽은 짧은 구간(zero point one percent 등) 하나로 '두 번 연속'이 되지 않음)
+    // '같은 부분'은 읽은 글자 수 근처를 앞뒤로 넉넉히 봄: 단위·약어를 말로 늘여 읽으면(mg → milligrams) 글자 수가 번역문과 점점 어긋남.
     // 글자 정보는 실제 소리보다 앞서 오므로, 번역문을 다 읽은 뒤 덧붙인 말이면 끊지 않고(끊으면 아직 안 나온 원문 끝이 잘림) 기록만 남김
-    if (h.length >= 24 && !this.extra) {
-      if (similar(h.slice(-20), T.slice(Math.max(0, h.length - 50), h.length + 30))) this.offCount = 0;
+    if (h.length >= 24 && !this.extra && h.length - (this.chkLen || 0) >= 16) {
+      this.chkLen = h.length;
+      if (similar(h.slice(-24), T.slice(Math.max(0, Math.floor(h.length * 0.7) - 50), Math.ceil(h.length * 1.3) + 30))) this.offCount = 0;
       else if (++this.offCount >= 2) { if (covered(T, h) >= 0.85) this.extra = true; else return this.refuse("읽는 중 번역문과 달라짐"); }
     }
     if (final && covered(T, h) < 0.6) this.refuse("번역문을 많이 빠뜨림");   // 요약하거나 빼먹음 → 대체 음성으로 전부 다시
@@ -1512,13 +1550,14 @@ const rt = {
   cancelResp(id){ try { this.dc?.send(JSON.stringify({type: "response.cancel", event_id: "cancel_" + (++this.ctl), response_id: id})); } catch {} },
   finish(why){
     clearTimeout(this.timer); clearTimeout(this.ackT); this.onSound = null; if (!this.speaking) return; this.speaking = false; endWhy = why || ""; this.endAt = performance.now();
-    // 다 말한 뒤 재생기를 끔 (마지막 소리가 폰에서 다 나오도록 0.4초 뒤). 이어서 다음 문장을 말하면 취소됨
-    clearTimeout(this.idleMuteT); this.idleMuteT = setTimeout(() => { if (!this.speaking && this.el) this.el.muted = true; }, 400);
+    this.endOk = why === "server";                   // 서버 끝 신호로 정상 종료 (다음 문장은 끝소리를 끊지 않고 이어감)
+    // 다 말한 뒤 재생기를 끔 (마지막 소리가 폰에서 다 나오도록 0.55초 뒤: 마이크를 다시 켜는 단계보다는 먼저). 이어서 다음 문장을 말하면 취소됨
+    clearTimeout(this.idleMuteT); this.idleMuteT = setTimeout(() => { if (!this.speaking && this.el) this.el.muted = true; }, 550);
     const f = this.onDone; this.onDone = null; f && f();
   },
   stop(){
     if (!this.speaking) return;
-    this.onDone = this.onSound = null; this.speaking = false; clearTimeout(this.timer); clearTimeout(this.ackT); clearTimeout(this.unmuteT); clearTimeout(this.muteT);
+    this.onDone = this.onSound = null; this.speaking = false; this.endOk = false; clearTimeout(this.timer); clearTimeout(this.ackT); clearTimeout(this.unmuteT); clearTimeout(this.muteT);
     if (this.el) this.el.muted = true;                                   // 즉시 소리 끊기
     this.stoppedAt = performance.now();
     if (this.curResp && !this.genDone) this.cancelResp(this.curResp);   // 아직 만드는 중이면 생성 중단 (이 응답을 지정해야 멈춤)
@@ -1561,10 +1600,14 @@ function play(a, g, then, onSound){
     if (g === gen && state === "SPEAK") setState("IDLE");
     afterPlayback();
   };
-  // 안전장치: 끝 신호가 끝내 안 오면 글자 수로 계산한 최대 시간 뒤에 대기로 복귀
-  const guard = n => { clearTimeout(guardT); guardT = setTimeout(() => {
-    if (a.kind === "rt" && rt.speaking) rt.finish("시간 초과"); else { endWhy = "시간 초과"; done(n)(); }
-  }, readMax(a.text)); };
+  // 안전장치: 끝 신호가 끝내 안 오면 글자 수로 계산한 최대 시간 뒤에 대기로 복귀.
+  // GPT 음성이 아직 소리를 내는 중(최근 1.5초 안에 소리)이면 끊지 않고 1초씩 더 기다림 (길거나 천천히 읽는 문장. 끝없이 기다리지 않게 rt.timer가 최대 시간을 지킴)
+  const guard = n => { clearTimeout(guardT); const fire = () => {
+    if (a.kind === "rt" && rt.speaking) {
+      if (rt.heard && performance.now() - (rt.lastLoud || 0) < 1500) { guardT = setTimeout(fire, 1000); return; }
+      rt.finish("시간 초과");
+    } else { endWhy = "시간 초과"; done(n)(); }
+  }; guardT = setTimeout(fire, readMax(a.text)); };
   if (a.kind === "rt" && !(rt.dc && rt.dc.readyState === "open")) a = {kind: "device", text: a.text, lang: a.lang};
   playedKind = a.kind;
   if (a.kind === "rt"){
@@ -1635,6 +1678,7 @@ async function replay(){
     play(a, g, async () => {
       const why = g === gen && playedKind === "rt" ? rtRedoWhy() : "";
       if (why) {                                      // 다시 듣기에서도 거부·실패 → 대체 음성으로
+        vlogAdd(`다시 듣기: ${why} → 대체 음성으로 다시 읽음`);
         if (endWhy !== "거부") rt.halt();
         if (la.run) la.run.noRT = true;
         const b = await fb();
@@ -1654,7 +1698,7 @@ function stopAll(){
   if ($("main").textContent === "…") $("main").textContent = "";
   setState("IDLE"); afterPlayback();
 }
-$("btnStop").onclick = stopAll;
+$("btnStop").onclick = () => { if (state === "SPEAK") vlogAdd("중지 버튼으로 음성을 멈춤"); stopAll(); };
 $("btnSettings").onclick = () => { fillSheet(); $("err").textContent = ""; $("sheet").classList.add("show"); };
 $("sheet").addEventListener("click", e => { if (e.target === $("sheet") && cfg.key) $("sheet").classList.remove("show"); });   // 바깥을 누르면 닫기
 
@@ -2041,7 +2085,7 @@ function fitHeight(){
   }
   document.body.style.height = h ? h + "px" : "";   // 일반 브라우저: 위·아래 끝에 맞춰 자동
 }
-const VERSION = "v53";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
+const VERSION = "v54";   // 화면에 표시해서, 새 파일이 실제로 적용됐는지 확인용
 fitHeight();
 function showMetrics(){
   const sa = getComputedStyle(document.body);
@@ -2090,6 +2134,7 @@ if (cfg.key) {
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
+    if (state === "SPEAK") vlogAdd("말하는 중 화면이 꺼지거나 다른 앱으로 감");
     hiddenAt = performance.now(); ctxSuspect = true; clearTimeout(freshT);   // 다녀온 AudioContext는 믿지 않음
     if (state === "IDLE" || state === "ERR") { closeMic(); ls.close(); const c = ctx; ctx = null; try { c?.close?.().catch(() => {}); } catch {} }
     return;
